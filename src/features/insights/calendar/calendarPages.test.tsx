@@ -182,7 +182,8 @@ describe('CalendarPage', () => {
     await waitFor(() => expect(calls.calendar).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2027-01-11', to: '2027-01-17' })));
     fireEvent.click(within(screen.getByTestId('cal-view')).getByRole('radio', { name: 'Day' }));
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('view=day'));
-    await waitFor(() => expect(calls.calendar).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2027-01-11', to: '2027-01-11' })));
+    // the day of the week view is kept: 6 January one week on is 13 January
+    await waitFor(() => expect(calls.calendar).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2027-01-13', to: '2027-01-13' })));
     expect(await screen.findByTestId('cal-day-panel')).toBeInTheDocument();
     expect(screen.queryByTestId('cal-grid')).toBeNull();
   });

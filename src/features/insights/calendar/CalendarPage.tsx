@@ -7,7 +7,7 @@
  * caller may not see is named as left out, not shown empty. A day opens its items (one person) or its people (a node,
  * `/insights/calendar/day`). View, month or date, layers, subject and day are kept in the URL.
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CalendarDays, ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { formatList, getLocale, t } from '@/i18n';
@@ -54,6 +54,7 @@ export const CALENDAR_VIEWS = ['month', 'week', 'day'] as const;
 export type CalendarView = (typeof CALENDAR_VIEWS)[number];
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const isDate = (d: string | null): d is string => !!d && DATE_RE.test(d) && addDays(`${d.slice(0, 7)}-01`, Number(d.slice(8)) - 1) === d;
 /** A phone-sized screen opens on the day (B9 §7.1); the view in the address always wins. */
 const narrowScreen = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches;
 /** The layers in the address: absent = all, `none` = none chosen. */
@@ -98,14 +99,26 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
   const subject = useLayerSubject();
   const today = orgDayOf();
   const rawView = search.get('view');
-  const view: CalendarView = (CALENDAR_VIEWS as readonly string[]).includes(rawView ?? '') ? (rawView as CalendarView) : narrowScreen() ? 'day' : 'month';
+  // no view in the address: a place in it decides (a date is a day, a month a month), else the size of the screen
+  const [narrow] = useState(narrowScreen);
+  const view: CalendarView = (CALENDAR_VIEWS as readonly string[]).includes(rawView ?? '')
+    ? (rawView as CalendarView)
+    : search.get('date')
+      ? 'day'
+      : search.get('month') || search.get('day')
+        ? 'month'
+        : narrow
+          ? 'day'
+          : 'month';
   const month = MONTH_RE.test(search.get('month') ?? '') ? search.get('month')! : today.slice(0, 7);
-  const date = DATE_RE.test(search.get('date') ?? '') ? search.get('date')! : today;
+  const rawDate = search.get('date');
+  const date = isDate(rawDate) ? rawDate : today;
   const { from, to } =
     view === 'month' ? monthGrid(month, fmt.weekStart) : view === 'week' ? { from: weekStartOf(date, fmt.weekStart), to: addDays(weekStartOf(date, fmt.weekStart), 6) } : { from: date, to: date };
   const shown = useMemo(() => layersFrom(search.get('layers')), [search]);
   const day = view === 'day' ? date : search.get('day');
-  const set = (patch: Record<string, string | null>) =>
+  /** `push`: a new place in the browser's history (another view, a step, today), so Back returns to it. */
+  const set = (patch: Record<string, string | null>, push = false) =>
     setSearch(
       (s) => {
         const next = new URLSearchParams(s);
@@ -116,13 +129,16 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
         if (['day', 'month', 'date', 'view'].some((k) => k in patch)) for (const l of CALENDAR_LAYERS) next.delete(`p_${l}`);
         return next;
       },
-      { replace: true },
+      { replace: !push },
     );
-  const step = (n: number) => (view === 'month' ? set({ month: monthAdd(month, n), day: null }) : set({ date: addDays(date, n * (view === 'week' ? 7 : 1)), day: null }));
+  const step = (n: number) => (view === 'month' ? set({ month: monthAdd(month, n), day: null }, true) : set({ date: addDays(date, n * (view === 'week' ? 7 : 1)), day: null }, true));
   const switchView = (v: CalendarView) => {
     // keep the place: the open day, else today when it is in the shown days, else the first day
-    const at = day ?? (today >= from && today <= to ? today : view === 'month' ? `${month}-01` : from);
-    set(v === 'month' ? { view: v, month: at.slice(0, 7), date: null, day: day && day.slice(0, 7) === at.slice(0, 7) ? day : null } : { view: v, date: at, month: null, day: null });
+    const at = day ?? (view !== 'month' ? date : today.slice(0, 7) === month ? today : `${month}-01`);
+    set(
+      v === 'month' ? { view: v, month: at.slice(0, 7), date: null, day: day && day.slice(0, 7) === at.slice(0, 7) ? day : null } : { view: v, date: at, month: null, day: v === 'week' ? day : null },
+      true,
+    );
   };
 
   // nothing chosen: the first node the caller sees (their own place in the tree), else their own calendar
@@ -159,11 +175,11 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
         />
         <div className="flex items-center gap-1" role="group" aria-label={t(`insights.cal.view.${view}`)}>
           <Button size="sm" icon={ChevronLeft} aria-label={t(`insights.cal.prev.${view}`)} onClick={() => step(-1)} data-testid="cal-prev" />
-          <span className="min-w-36 text-center text-sm font-semibold text-ink" data-testid="cal-month">
+          <span className="min-w-36 text-center text-sm font-semibold text-ink" data-testid="cal-month" aria-live="polite">
             {heading}
           </span>
           <Button size="sm" icon={ChevronRight} aria-label={t(`insights.cal.next.${view}`)} onClick={() => step(1)} data-testid="cal-next" />
-          <Button size="sm" variant="ghost" onClick={() => set(view === 'month' ? { month: null, day: today } : { date: null, day: null })}>
+          <Button size="sm" variant="ghost" onClick={() => set(view === 'month' ? { month: null, day: today } : { date: null, day: null }, true)}>
             {t('insights.cal.today')}
           </Button>
         </div>

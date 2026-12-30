@@ -3132,8 +3132,10 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       ).length;
     else if (typeCode === 'COVERAGE') {
       const n = assigned.length;
-      planned = n ? round2((new Set(its.map((i) => i.customerId)).size / n) * 100) : 0;
-      actual = n ? round2((new Set(done.map((v) => v.customerId)).size / n) * 100) : 0;
+      // §3.3: no customer to cover is no base — empty with NO_BASE, never 0 %
+      if (!n) return { target, planned: null, actual: null, gap: null, achievementPct: null, reason: 'NO_BASE' as const };
+      planned = round2((new Set(its.map((i) => i.customerId)).size / n) * 100);
+      actual = round2((new Set(done.map((v) => v.customerId)).size / n) * 100);
     }
     return {
       target,
@@ -3150,8 +3152,12 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
    */
   const committedOf = (c: Caller, per: MPeriod, typeCode: string, nodeId: string): { planned: number | null; plannedReason?: 'NO_BASE' } => {
     const months = new Map(c.t.periods.filter((p) => p.kind === 'MONTH' && p.startDate <= per.endDate && p.endDate >= per.startDate).map((p) => [p.id, p]));
-    const plans = c.t.plans.filter((p) => p.kind === 'MONTH' && p.nodeId === nodeId && months.has(p.periodId) && !['REJECTED', 'CANCELLED'].includes(p.status));
-    const its = c.t.items.filter((i) => !i.removed && i.itemType === 'COMMITMENT' && i.metricCode === typeCode && plans.some((p) => p.id === i.planId));
+    // P11-C81: every monthly plan counts but one whose state is of the category CANCELLED (by category, never by code);
+    // an item cancelled on its own never counts
+    const plans = c.t.plans.filter((p) => p.kind === 'MONTH' && p.nodeId === nodeId && months.has(p.periodId) && PLAN_STATES[p.status]?.category !== 'CANCELLED');
+    const its = c.t.items.filter(
+      (i) => !i.removed && i.itemType === 'COMMITMENT' && i.metricCode === typeCode && plans.some((p) => p.id === i.planId) && itemState(c.t, i) !== 'CANCELLED',
+    );
     if (!its.length) return { planned: null };
     const whole = its.every((i) => {
       const m = months.get(plans.find((p) => p.id === i.planId)!.periodId)!;
@@ -3297,7 +3303,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
             updatedAt: a.updatedAt,
           };
         }),
-      achievement: achievementOf(c, per, x.typeCode, usersInSubtree(c.tenantId, share ? share.nodeId : x.nodeId), share ? share.value : x.value),
+      // the node, so that planned comes from its monthly commitments (or NO_BASE) as in the list (server: commits of the subject)
+      achievement: achievementOf(c, per, x.typeCode, usersInSubtree(c.tenantId, share ? share.nodeId : x.nodeId), share ? share.value : x.value, share ? share.nodeId : x.nodeId),
     };
   };
   const tHist = (c: Caller, x: MTarget, action: string, before: unknown, after: unknown, reason: string | null, allocationId: string | null = null) =>

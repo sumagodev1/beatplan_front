@@ -116,8 +116,8 @@ export function PhoneContactBlock({ contact }: { contact: PhoneContact }) {
           ))}
         </ul>
       )}
-      {/* only about phones there are: a person without a phone gets no sentence about work on a phone */}
-      {contact.unsentAfter && contact.devices.length > 0 && (
+      {/* only about phones that can still be used: no sentence about work on a phone for nobody's or an ended phone */}
+      {contact.unsentAfter && contact.devices.some((d) => d.status === 'ACTIVE') && (
         <p className="mt-2 text-xs text-ink-2">{t(contact.unsentAfter === 'CANNOT_BE_SENT' ? 'handover.phones.after.CANNOT_BE_SENT' : 'handover.phones.after.STILL_ACCEPTED')}</p>
       )}
     </section>

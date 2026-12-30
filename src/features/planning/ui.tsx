@@ -190,16 +190,17 @@ const ACHIEVEMENT_REASON: Record<string, MessageKey> = {
   BUILDING: 'insights.buildingValue',
   RETENTION: 'insights.retention',
   PARTIAL: 'insights.targetPartial',
+  SCOPE: 'insights.hiddenOnly',
+  NOT_OPEN: 'p11.target.notOpen',
 };
 /**
- * Why gap and achievement are empty, in words (contract §3.3, B4b): the server's `reason`; SCOPE says "only people you
- * can't see had a value" when the target has a value, else "you can't see the figures of this target". Null when both
- * are there or there is no reason; a reason this web does not know says "not available".
+ * Why gap and achievement are empty, in words (contract §3.3, B4b, P11-C81): the server's `reason`; NOT_OPEN = the target
+ * is open to me but not the figures of its KPI, SCOPE = only people I can't see here had a value. Null when both are
+ * there or there is no reason; a reason this web does not know says "not available".
  */
 export function achievementReasonText(kpi: Pick<Kpi, 'target' | 'gap' | 'achievementPct' | 'reason'>): string | null {
   const empty = (v: number | null | undefined) => v === null || v === undefined;
   if (!kpi.reason || (!empty(kpi.gap) && !empty(kpi.achievementPct))) return null;
-  if (kpi.reason === 'SCOPE') return t(empty(kpi.target) ? 'p11.target.notOpen' : 'insights.hiddenOnly');
   return t(ACHIEVEMENT_REASON[kpi.reason] ?? 'insights.notAvailable');
 }
 

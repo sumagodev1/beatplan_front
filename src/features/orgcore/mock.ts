@@ -1727,7 +1727,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   };
   /**
    * P11-C51 `contact` as it is before the move, and its warnings (never a refusal): the last working day as named, else
-   * the day before today; the mock phones report no unsent counts (null = not known), so only NO_CONTACT_SINCE_WORKING_DAY.
+   * the day before today; UNSENT_WORK from the queues the active phones reported (null = not known, not counted), then
+   * NO_CONTACT_SINCE_WORKING_DAY.
    */
   const phoneContact = (c: Caller, userId: string, lastWorkingDay: string | null, unsentAfter: 'CANNOT_BE_SENT' | 'STILL_ACCEPTED') => {
     const devices = mockPhoneDevices(c.tenantId, userId);

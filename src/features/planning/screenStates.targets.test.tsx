@@ -152,15 +152,15 @@ describe('My targets', () => {
     expect(why.map((x) => x.textContent)).toEqual([`—${t('p11.target.plannedReason.NO_BASE')}`, `—${t('p11.target.plannedReason.other')}`]);
   });
 
-  it('an empty achievement says why: SCOPE without a target value is "you can\'t see the figures of this target" (§3.3)', async () => {
+  it('an empty achievement says why: NOT_OPEN "you can\'t see the figures of this target", SCOPE "only people you can\'t see" (§3.3, P11-C81)', async () => {
     grant('target.record.view');
     const type = (code: string) => ({ code, labels: { en: code }, unit: 'COUNT', aggregation: 'SUM', kpiKey: null });
     const row = (code: string, over: Record<string, unknown>) => ({ typeCode: code, type: type(code), target: 10, planned: 5, actual: null, gap: null, achievementPct: null, ...over });
     api.targetsAchievement.mockResolvedValue({
       ...emptyAchievement(),
       items: [
-        row('A', { reason: 'SCOPE', target: null }),
-        row('B', { reason: 'SCOPE' }),
+        row('A', { reason: 'NOT_OPEN' }),
+        row('B', { reason: 'SCOPE', target: null }),
         row('C', { reason: 'PARTIAL', actual: 3 }),
         row('D', { reason: 'BUILDING' }),
         row('E', { actual: 4, gap: 6, achievementPct: 40 }),

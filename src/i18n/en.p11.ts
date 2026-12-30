@@ -199,6 +199,8 @@ export const enP11 = {
   'insights.cal.nothingVisible': 'Nothing on this calendar is open to you',
   'insights.cal.omitted': 'Not shown: {list}.',
   'insights.cal.openDay': 'Open {date}',
+  'insights.cal.dayOpened': '{date} opened below the calendar.',
+  'insights.cal.dayClosed': '{date} closed.',
   'insights.cal.holiday': 'Holiday',
   'insights.cal.weeklyOff': 'Weekly off',
   'insights.cal.half': 'half day',

@@ -181,14 +181,21 @@ describe('W7 review: answers, words and lists', () => {
     expect(line).toHaveTextContent('This figure is not available here');
     expect(line.getAttribute('data-state')).toBe('NONE');
   });
-  it('opening a day moves the focus to its panel, named by the day (announced); a day from the address does not', async () => {
+  it('opening a day is said by a live region, the focus stays on the day; a day from the address says nothing', async () => {
     calls.calendar.mockResolvedValue(calendarOf());
     show(<CalendarPage scope="MINE" />, '/me/calendar?month=2027-01&view=month&day=2027-01-04');
-    const first = await screen.findByTestId('cal-day-region');
-    expect(document.activeElement).not.toBe(first);
-    fireEvent.click(screen.getByTestId('cal-day-2027-01-05'));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('cal-day-region')));
-    expect(screen.getByRole('region', { name: /5 January/ })).toBe(document.activeElement);
+    await screen.findByTestId('cal-day-region');
+    expect(screen.getByTestId('cal-said').textContent).toBe('');
+    const b = screen.getByTestId('cal-day-2027-01-05');
+    b.focus();
+    fireEvent.click(b);
+    // the day's name in the person's language (as the panel's title), then the sentence
+    await waitFor(() => expect(screen.getByTestId('cal-said')).toHaveTextContent(/opened below the calendar/));
+    const name = screen.getByTestId('cal-day-region').getAttribute('aria-label')!;
+    expect(name).toMatch(/January/);
+    expect(screen.getByTestId('cal-said').textContent).toBe(`${name} opened below the calendar.`);
+    expect(screen.getByTestId('cal-said')).toHaveAttribute('role', 'status');
+    expect(document.activeElement).toBe(b);
   });
   it('an item without a title is named by its layer; a state without a text is not shown', async () => {
     const c = calendarOf();

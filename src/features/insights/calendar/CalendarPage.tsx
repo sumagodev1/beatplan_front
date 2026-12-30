@@ -7,7 +7,7 @@
  * caller may not see is named as left out, not shown empty. A day opens its items (one person) or its people (a node,
  * `/insights/calendar/day`). View, month or date, layers, subject and day are kept in the URL.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CalendarDays, ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { formatList, getLocale, t } from '@/i18n';
@@ -160,8 +160,8 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
   // month goes at once (useAnswer `current`); a refresh of the same question keeps it
   const res = useAnswer(ready ? () => calendarApi.calendar({ from, to, ...(nodeId ? { nodeId } : userId ? { userId } : { mine: true }), layers: shown }) : null, key);
   const a = res.current;
-  // a day opened by a click: its panel takes the focus, so a screen reader says what opened
-  const [opened, setOpened] = useState<string | null>(null);
+  // a day opened or closed by a click is said by a live region; the focus stays on the day (review D10)
+  const [said, setSaid] = useState('');
   const weekdays = useMemo(() => Array.from({ length: 7 }, (_, i) => dateName(addDays(from, i), { weekday: 'short' })), [from]);
   const heading =
     view === 'month'
@@ -256,7 +256,8 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
                           tall={view === 'week'}
                           selected={d.date === day}
                           onOpen={() => {
-                            setOpened(d.date === day ? null : d.date);
+                            const name = dateName(d.date, { weekday: 'long', day: 'numeric', month: 'long' });
+                            setSaid(t(d.date === day ? 'insights.cal.dayClosed' : 'insights.cal.dayOpened', { date: name }));
                             set({ day: d.date === day ? null : d.date });
                           }}
                         />
@@ -267,9 +268,12 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
               </table>
             </div>
           )}
-          {day && a.days.some((d) => d.date === day) && <DayPanel answer={a} date={day} paths={paths} focus={opened === day} />}
+          {day && a.days.some((d) => d.date === day) && <DayPanel answer={a} date={day} paths={paths} />}
         </>
       )}
+      <p className="sr-only" role="status" aria-live="polite" data-testid="cal-said">
+        {said}
+      </p>
     </>
   );
 }
@@ -328,16 +332,12 @@ function CalendarNotes({ answer: a }: { answer: CalendarAnswer }) {
   );
 }
 
-function DayPanel({ answer: a, date, paths, focus }: { answer: CalendarAnswer; date: string; paths: ReturnType<typeof useP9Paths>; focus: boolean }) {
+function DayPanel({ answer: a, date, paths }: { answer: CalendarAnswer; date: string; paths: ReturnType<typeof useP9Paths> }) {
   const d = a.days.find((x) => x.date === date)!;
   const person = a.subject.kind !== 'NODE';
   const name = dateName(date, { weekday: 'long', day: 'numeric', month: 'long' });
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (focus) box.current?.focus();
-  }, [focus, date]);
   return (
-    <div ref={box} tabIndex={-1} role="region" aria-label={name} className="outline-none" data-testid="cal-day-region">
+    <div role="region" aria-label={name} data-testid="cal-day-region">
       <Panel title={name} className="mt-4" bodyClassName="p-3">
         {d.off.length > 0 && (
           <p className="mb-3 flex flex-wrap gap-1" data-testid="cal-day-off">

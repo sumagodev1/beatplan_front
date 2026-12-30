@@ -100,7 +100,7 @@ describe('lists and trend', () => {
   it('L2 ranking: people left out of the list are said below it (§8.2a hiddenPeople)', async () => {
     render(<Ranking code="a" period={{ preset: 'THIS_WEEK' }} length={5} title="R" testId="rk" fetchBreakdown={async () => people(3, 3, { hiddenPeople: true }) as never} />);
     await screen.findAllByTestId('rk-row');
-    expect(document.body.textContent).toMatch(/people who left your team/);
+    expect(document.body.textContent).toMatch(/work of people you can’t see here, for example because they have moved to another team/);
   });
   it('T1 a range of 120 days: the trend does not ask by DAY (server: OUT_OF_RANGE over 92)', async () => {
     const f = vi.fn(async (_: { bucket?: string }) => ({ ...head, items: [] }) as never);

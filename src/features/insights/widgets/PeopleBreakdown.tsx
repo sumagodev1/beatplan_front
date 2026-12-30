@@ -6,7 +6,7 @@
  * - PARTIAL (P11-C55): actual and target are shown as sent, never a percentage made from them.
  * - The fixed sentence under a list of rows: work outside the rows is in the node's figure, not in this total.
  * - `hiddenPeople` (§2.8 / §2.8b, contract v2.5): the GPS values that leave people out say so beside the value; the
- *   sentence about people who left the team is said under the list only when the answer has the flag AND at least one
+ *   sentence about people the caller can't see here (moved to another team) is said under the list only when the answer has the flag AND at least one
  *   total does not (its figure includes them, its list does not).
  * - Without a subject the server chooses it (P11-C40); when it chose the caller (a person not placed in a team) rows of
  *   people or nodes are refused (`by` NOT_ALLOWED) and the list says there is no team instead of an error.

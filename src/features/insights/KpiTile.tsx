@@ -11,7 +11,10 @@
  *   `changedSinceClosure`, e.g. pending visits, adds no line); a week closed before closed figures were kept
  *   (`closedValueAvailable: false`) says the figure is today's;
  * - a score without a value (v2.3) names the parts that are missing (`missingComponents`, labels from the server);
- * - definition changed: which definition the whole period was counted with.
+ * - definition changed: which definition the whole period was counted with;
+ * - (v2.5, §2.8b) `SCOPE`: "—" and "only people you can't see here had a value"; `PARTIAL` (target of a node): "—",
+ *   no level or arrow, the actual and the target as sent; `hiddenPeople`: the people left out are said beside the
+ *   value; a reason this web does not know: "not available" (never a broken tile).
  * `restated` and `building` of the answer are said once above the tiles (InsightNotes), not on every tile.
  */
 import { ArrowDownRight, ArrowUpRight, CircleAlert, CircleCheck, CircleMinus } from 'lucide-react';
@@ -56,7 +59,9 @@ export function KpiTile({ value: kv, omitted, loading, currency, className }: Kp
   }
   const missing = kv.value === null;
   const change = missing ? null : changeView(kv, currency);
-  const base = missing ? null : formatBase(kv.numerator, kv.denominator);
+  // v2.5 PARTIAL (target of a node with people the caller can't see): actual and target are shown, never a percentage
+  // made from them here; every other missing value shows no base.
+  const base = !missing || kv.reason === 'PARTIAL' ? formatBase(kv.numerator, kv.denominator) : null;
   const level = !missing && kv.level ? LEVEL[kv.level] : null;
   return (
     <div data-testid={`kpi-tile-${kv.code}`} data-state={missing ? kv.reason : 'VALUE'} className={cn('flex min-w-0 flex-col rounded-2xl bg-mint p-4 ring-1 ring-mint-strong ring-inset', className)}>
@@ -84,14 +89,26 @@ export function KpiTile({ value: kv, omitted, loading, currency, className }: Kp
         )}
       </div>
       {missing ? (
-        <p data-testid="kpi-tile-reason" className="mt-0.5 text-xs text-ink-2" aria-hidden>
-          {reasonText(kv)}
-        </p>
+        <>
+          <p data-testid="kpi-tile-reason" className="mt-0.5 text-xs text-ink-2" aria-hidden>
+            {reasonText(kv)}
+          </p>
+          {base && (
+            <p data-testid="kpi-tile-base" className="mt-0.5 text-xs text-ink-2">
+              {base}
+            </p>
+          )}
+        </>
       ) : (
         <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-ink-2">
           {base && <span data-testid="kpi-tile-base">{base}</span>}
           {change?.previous && <span data-testid="kpi-tile-previous">{change.previous}</span>}
         </div>
+      )}
+      {kv.hiddenPeople && (
+        <p data-testid="kpi-tile-hidden-people" className="mt-1 text-xs text-ink-3">
+          {t('insights.hiddenPeopleGps')}
+        </p>
       )}
       {kv.changedSinceClosure && kv.current !== undefined && (
         <p data-testid="kpi-tile-after-closure" className="mt-1 text-xs text-ink-2">

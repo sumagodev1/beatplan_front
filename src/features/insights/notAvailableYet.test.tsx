@@ -25,13 +25,16 @@ const NEW = [
   ['/mgr', MANAGER_ROUTES, MGR_NAV, 'map', 'mgr-map'],
   ['/me', EMPLOYEE_ROUTES, EMP_NAV, 'calendar', 'me-calendar'],
 ] as const;
+/** SERVER-PENDING (B9): these screens are built and stay hidden in live mode until the server has their routes. */
+const B9_PENDING: readonly string[] = ['org-calendar-view', 'org-map', 'mgr-calendar', 'mgr-map', 'me-calendar'];
 type SeedNav = { key: string; route: string | null; permissionKeys: string[]; moduleKey: string | null };
 const seedNav = SERVER_SEED.navigation as unknown as SeedNav[];
 
 describe('§13.B1 menu entries without a screen yet', () => {
   it.each(NEW.map((n) => [`${n[0]}/${n[3]}`, n] as const))('%s: live route with its navKey; the built-in item gates like the server item', (_p, [base, routes, nav, path, key]) => {
     const route = routes.find((r) => r.path === path);
-    expect(route).toMatchObject({ navKey: key, live: true });
+    // calendar and map wait for the server's B9 routes: built, but not live yet (P11-W82)
+    expect(route).toMatchObject({ navKey: key, live: !B9_PENDING.includes(key) });
     const item = nav.flatMap((g) => g.items).find((i) => i.key === key)!;
     const server = seedNav.find((n) => n.key === key)!;
     expect(item.to).toBe(server.route);
@@ -79,12 +82,19 @@ describe('npm run check:release', () => {
   it('loads the real routes and is red while a route loads NotAvailableYet or an insights route is not live (as now); no live page reads sample data', () => {
     const res = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120_000 });
     expect(res.status).toBe(1);
-    expect(res.stderr).toContain("ORG_ROUTES 'calendar' still shows NotAvailableYet");
-    expect(res.stderr).toContain("MANAGER_ROUTES 'performance' is an insights route that is not live");
+    expect(res.stderr).toContain("ORG_ROUTES 'settings/dashboards' still shows NotAvailableYet");
+    // calendar and map have their screens; they are not live until the server has B9's routes (P11-W82)
+    for (const p of ["ORG_ROUTES 'calendar'", "ORG_ROUTES 'map'", "MANAGER_ROUTES 'calendar'", "MANAGER_ROUTES 'map'", "EMPLOYEE_ROUTES 'calendar'"]) {
+      expect(res.stderr).toContain(`${p} is an insights route that is not live`);
+      expect(res.stderr).not.toContain(`${p} still shows NotAvailableYet`);
+    }
+    expect(res.stderr).toContain("ORG_ROUTES 'reports' is an insights route that is not live");
+    // W2: the four dashboards and Performance read the server only
+    for (const p of ["ORG_ROUTES ''", "MANAGER_ROUTES ''", "MANAGER_ROUTES 'performance'", "EMPLOYEE_ROUTES ''"]) expect(res.stderr).not.toContain(p);
     // organization settings, devices and profile read the server only since the second review of eeab479
     for (const p of ["ORG_ROUTES 'settings'", "ORG_ROUTES 'devices'", "'profile'", "'employees/:employeeId'"]) expect(res.stderr).not.toContain(p);
     expect(res.stderr).not.toContain('reads sample data');
-    expect(res.stdout).toContain('checked 134 routes (123 live) in 4 portals');
+    expect(res.stdout).toContain('checked 134 routes (122 live) in 4 portals');
     expect(res.stderr).not.toContain("'settings/kpis'");
   }, 130_000);
 });

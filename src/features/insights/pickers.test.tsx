@@ -21,7 +21,7 @@ describe('PeriodPicker', () => {
     expect(onChange).toHaveBeenLastCalledWith({ preset: 'LAST_7_DAYS' });
   });
 
-  it('free dates start from the days of the current choice and are sent in order', () => {
+  it('free dates start from the days of the current choice; a "From" after "To" waits as a draft until the other date fits', () => {
     function Host() {
       const [p, setP] = useState<Period>({ preset: 'LAST_WEEK' });
       return (
@@ -38,11 +38,32 @@ describe('PeriodPicker', () => {
     fireEvent.focus(from);
     fireEvent.change(from, { target: { value: '2027-01-20' } });
     fireEvent.blur(from);
-    expect(screen.getByTestId('value').textContent).toBe('{"from":"2027-01-10","to":"2027-01-20"}');
+    expect(screen.getByTestId('value').textContent).toBe('{"from":"2027-01-04","to":"2027-01-10"}');
+    expect(screen.getByTestId('period-order')).toHaveTextContent('“To” is before “From”');
+    const to = screen.getByTestId('period-to');
+    fireEvent.focus(to);
+    fireEvent.change(to, { target: { value: '2027-01-24' } });
+    fireEvent.blur(to);
+    expect(screen.getByTestId('value').textContent).toBe('{"from":"2027-01-20","to":"2027-01-24"}');
+    expect(screen.queryByTestId('period-order')).toBeNull();
   });
 
   it('takes the organization date format and week start from /auth/me', () => {
-    const user = { user: { id: 'u', name: 'U' }, tenant: { id: 't', name: 'T', orgCode: 'DEMO', status: 'ACTIVE', formats: { timezone: 'Asia/Kolkata', dateFormat: 'YYYY-MM-DD', timeFormat: 'HH:mm', currency: 'INR', locale: 'en', language: 'en', distanceUnit: 'KM', weekStart: 7 } }, channels: ['WEB'], roles: [], permissions: [], dataScope: 'ORG', authzVersion: 1 };
+    const user = {
+      user: { id: 'u', name: 'U' },
+      tenant: {
+        id: 't',
+        name: 'T',
+        orgCode: 'DEMO',
+        status: 'ACTIVE',
+        formats: { timezone: 'Asia/Kolkata', dateFormat: 'YYYY-MM-DD', timeFormat: 'HH:mm', currency: 'INR', locale: 'en', language: 'en', distanceUnit: 'KM', weekStart: 7 },
+      },
+      channels: ['WEB'],
+      roles: [],
+      permissions: [],
+      dataScope: 'ORG',
+      authzVersion: 1,
+    };
     tenantAuth.store.setState({ status: 'authenticated', user } as never);
     try {
       render(<PeriodPicker value={{ preset: 'THIS_WEEK' }} onChange={() => {}} today="2027-01-11" />);

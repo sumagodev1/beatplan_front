@@ -9,6 +9,7 @@
  * states from their entity's published workflow, history values from the master lists / known names; dates and times
  * use the organization's formats (M12).
  */
+import { reasonText } from '@/features/handover/systemReason';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { BadgeCheck, CalendarClock, History, ListTree, MessageSquareText, Pencil, Power, Store, UserRound } from 'lucide-react';
@@ -465,7 +466,7 @@ function Assignments({ rows, fmt }: { rows: CustomerAssignmentEntry[]; fmt: OrgF
     { key: 'territory', header: term.territory, cell: (a) => a.territoryName ?? '—' },
     { key: 'from', header: t('p7.c360.from'), cell: (a) => <span className="whitespace-nowrap">{fmt.date(a.validFrom)}</span> },
     { key: 'to', header: t('p7.c360.to'), cell: (a) => (a.validTo ? <span className="whitespace-nowrap">{fmt.date(a.validTo)}</span> : t('p7.c360.open')) },
-    { key: 'reason', header: t('p7.reason'), cell: (a) => a.reason ?? '—', hideBelow: 'md' },
+    { key: 'reason', header: t('p7.reason'), cell: (a) => reasonText(a.reason, a.systemReason) ?? '—', hideBelow: 'md' },
   ];
   return (
     <Card padded={false} data-testid="p7-c360-assignments">
@@ -477,7 +478,7 @@ function Assignments({ rows, fmt }: { rows: CustomerAssignmentEntry[]; fmt: OrgF
 /** The timeline (history actions and visits), newest first, with labels and the organization's date format. */
 function TimelineList({ v, fmt }: { v: Customer360; fmt: OrgFormat }) {
   const vl = useVisitStatusLabel();
-  return <Timeline items={v.timeline.map((x) => ({ id: x.id, title: x.kind === 'VISIT' ? t('p7.c360.visitOf', { status: vl.status(x.title) }) : x.kind === 'NOTE' ? t('p7.c360.noteEntry') : actionLabel(x.title), meta: `${fmt.dateTime(x.at)}${x.actorName ? ` · ${x.actorName}` : ''}`, body: x.detail ?? undefined }))} />;
+  return <Timeline items={v.timeline.map((x) => ({ id: x.id, title: x.kind === 'VISIT' ? t('p7.c360.visitOf', { status: vl.status(x.title) }) : x.kind === 'NOTE' ? t('p7.c360.noteEntry') : actionLabel(x.title), meta: `${fmt.dateTime(x.at)}${x.actorName ? ` · ${x.actorName}` : ''}`, body: reasonText(x.detail, x.systemReason) ?? undefined }))} />;
 }
 
 /** Master list behind each coded customer field (history values show its label). */
@@ -544,7 +545,7 @@ function ChangeHistory({ v }: { v: Customer360 }) {
                     <span className="text-ink-2">{fieldLabel(ch.field)}</span>: {val(ch.field, ch.from)} → {val(ch.field, ch.to)}
                   </p>
                 ))}
-                {h.reason && <p className="text-ink-3">{h.reason}</p>}
+                {reasonText(h.reason, h.systemReason) && <p className="text-ink-3">{reasonText(h.reason, h.systemReason)}</p>}
               </div>
             ),
           }))}

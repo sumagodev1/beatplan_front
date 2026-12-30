@@ -24,7 +24,9 @@ describe('allowedBuckets', () => {
 describe('allowedBreakdowns', () => {
   it('child nodes only for ORG or NODE; by day only without period measures', () => {
     expect(allowedBreakdowns([daily], 'ORG')).toEqual(['CHILD_NODES', 'PEOPLE', 'DAY']);
-    expect(allowedBreakdowns([daily], 'ME')).toEqual(['PEOPLE', 'DAY']);
+    expect(allowedBreakdowns([daily], 'ME')).toEqual(['DAY']);
+    expect(allowedBreakdowns([daily], 'USER')).toEqual(['DAY']);
+    expect(allowedBreakdowns([coverage], 'ME')).toEqual([]);
     expect(allowedBreakdowns([coverage], 'NODE')).toEqual(['CHILD_NODES', 'PEOPLE']);
   });
 });
@@ -38,8 +40,8 @@ describe('valuesRequestIssues', () => {
     expect(valuesRequestIssues({ codes: Array.from({ length: 11 }, (_, i) => `k${i}`), period, bucket: 'WEEK' })).toEqual([{ path: 'codes', code: 'OUT_OF_RANGE' }]);
   });
 
-  it('filters not with a USER or ME subject', () => {
-    expect(valuesRequestIssues({ codes: ['a'], period, subject: { kind: 'ME' }, filters: { teamId: 't' } })).toEqual([{ path: 'filters', code: 'NOT_ALLOWED' }]);
+  it('filters not with a USER or ME subject (one issue per key, as the server)', () => {
+    expect(valuesRequestIssues({ codes: ['a'], period, subject: { kind: 'ME' }, filters: { teamId: 't' } })).toEqual([{ path: 'filters.teamId', code: 'NOT_ALLOWED' }]);
     expect(valuesRequestIssues({ codes: ['a'], period, subject: { kind: 'ORG' }, filters: { teamId: 't' } })).toEqual([]);
   });
 

@@ -2290,7 +2290,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Status changes, transfers and exits (newest first) */
+        /** Status changes, transfers and exits (newest first); reason only with employee.record.edit or hierarchy.assignment.manage */
         get: operations["PeopleController_history"];
         put?: never;
         post?: never;
@@ -6847,6 +6847,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/visits/handover-conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Work refused because the visit had been handed over, scope as for the visit (location access audited) */
+        get: operations["VisitsAdminController_conflicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/visits/{id}": {
         parameters: {
             query?: never;
@@ -6856,6 +6873,23 @@ export interface paths {
         };
         /** Visit detail: trail, outcomes, form, evidence, participants, follow-ups, plan history (location access audited) */
         get: operations["VisitsAdminController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/visits/handover-conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Refused work after a hand-over that I sent or that concerns my visit */
+        get: operations["MobileVisitsController_mine"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7395,6 +7429,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/kpi-definitions/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Value of a definition that is not saved, for one subject and period; also needs a dashboard or report key and the keys of the measures, as /kpis/values. Nothing is stored */
+        post: operations["KpiDefinitionsController_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/kpi-definitions/{code}": {
         parameters: {
             query?: never;
@@ -7438,6 +7489,108 @@ export interface paths {
         };
         /** KPIs I may ask for (own=true: about myself, no view key needed), and what is left out */
         get: operations["KpisController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kpis/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Figures of the organization, a node or a person for a period, with the period before and a trend. One of dashboard.org.view, dashboard.team.view, report.standard.view and the keys of each figure; my own need none */
+        post: operations["KpisController_values"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kpis/breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The same figures by the nodes below, by people or by day, with a total; access as for /kpis/values */
+        post: operations["KpisController_breakdown"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/kpis/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** As /kpis/values, for the phone */
+        post: operations["MobileKpisController_values"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/kpis/breakdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** As /kpis/breakdown, for the phone */
+        post: operations["MobileKpisController_breakdown"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/filter-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Options of a filter of one screen: only what its figures accept, by the keys of that screen. available=false: my scope can never open this kind, leave the filter out */
+        get: operations["FilterOptionsController_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/filter-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** As /insights/filter-options, for the phone */
+        get: operations["MobileFilterOptionsController_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8117,6 +8270,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        UnsentWork: {
+            operations: number;
+            files: number;
+            /** Format: date-time */
+            oldestAt: string | null;
+        };
         LanguageLabels: {
             en?: string;
             hi?: string;
@@ -8548,6 +8707,27 @@ export interface components {
             exitReasonCode?: string;
             reason: string;
         };
+        PhoneContact: {
+            lastContactAt: string | null;
+            lastWorkReceivedAt: string | null;
+            lastWorkingDay: string | null;
+            devices: {
+                /** Format: uuid */
+                id: string;
+                platform: string;
+                model: string | null;
+                status: string;
+                lastSeenAt: string | null;
+                unsent: {
+                    operations: number;
+                    files: number;
+                    oldestAt: string | null;
+                    reportedAt: string;
+                } | null;
+            }[];
+            /** @enum {string} */
+            unsentAfter: "CANNOT_BE_SENT" | "STILL_ACCEPTED";
+        };
         EmployeeMoveResult: {
             /** Format: uuid */
             userId: string;
@@ -8617,6 +8797,7 @@ export interface components {
                     [key: string]: unknown;
                 };
             }[];
+            contact?: components["schemas"]["PhoneContact"];
             /** Format: uuid */
             historyId: string | null;
         };
@@ -9581,6 +9762,7 @@ export interface components {
             pushToken?: string;
             batteryLevel?: number;
             locationPermission?: string;
+            unsent?: components["schemas"]["UnsentWork"];
         };
         DeviceHeartbeatResponse: {
             /** @enum {string} */
@@ -9866,6 +10048,14 @@ export interface components {
             distanceKm: number;
             rawCount: number;
             filteredCount: number;
+            /** @description Positions left out of the distance, each counted once: a mock position as mock, else one beyond the accuracy limit as lowAccuracy, else an impossible jump as jump. rawCount = filteredCount + the sum. */
+            dropped: {
+                lowAccuracy: number;
+                mock: number;
+                jump: number;
+            };
+            /** @description The accuracy limit in metres that was applied when the positions of this day arrived. Null when it is not known (received before the limit was stored, no positions) or when different limits were applied that day. */
+            accuracyLimitM: number | null;
             gaps: {
                 from: string;
                 to: string;
@@ -13155,6 +13345,8 @@ export interface components {
             effectiveFrom: string;
             effectiveTo: string | null;
             reason: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
         };
         BeatRow: {
             /** Format: uuid */
@@ -13203,6 +13395,8 @@ export interface components {
                 [key: string]: unknown;
             };
             reason: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
             /** Format: uuid */
             actorUserId: string | null;
             actorName: string | null;
@@ -13946,7 +14140,7 @@ export interface components {
         };
         FileParentRef: {
             /** @enum {string} */
-            type: "attendance_day" | "attendance_correction" | "leave_request" | "visit" | "task" | "expense_item" | "customer" | "form_submission" | "entity_record" | "export_job";
+            type: "attendance_day" | "attendance_correction" | "leave_request" | "visit" | "task" | "expense_item" | "customer" | "form_submission" | "entity_record" | "export_job" | "visit_handover_conflict";
             /** Format: uuid */
             id: string;
         };
@@ -14585,6 +14779,8 @@ export interface components {
                 toUserId: string | null;
                 reasonCode: string | null;
                 remark: string | null;
+                /** @enum {string} */
+                systemReason?: "HANDED_OVER";
                 at: string;
             }[];
         };
@@ -14685,7 +14881,7 @@ export interface components {
         };
         PlanLoadWarning: {
             /** @enum {string} */
-            code: "CAPACITY_EXCEEDED" | "DUPLICATE_VISIT";
+            code: "CAPACITY_EXCEEDED" | "DUPLICATE_VISIT" | "EXCEEDS_PARENT";
             /** Format: date */
             date: string;
             planned: number | null;
@@ -15492,6 +15688,8 @@ export interface components {
             newWeek: string | null;
             reasonCode: string | null;
             remark: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
             chainCount: number;
             actorUserId: string | null;
             /** Format: uuid */
@@ -16464,9 +16662,10 @@ export interface components {
             operations: components["schemas"]["SyncOperation"][];
             /** Format: date-time */
             deviceTime?: string;
+            unsent?: components["schemas"]["UnsentWork"];
         };
         /** @enum {string} */
-        SyncErrorReason: "ATTENDANCE_REQUIRED" | "DAY_CHECKED_OUT" | "NOT_OWN_VISIT" | "NOT_ASSIGNEE" | "NOT_DRAFT" | "MOCK_LOCATION" | "OUT_OF_RADIUS" | "OUTSIDE_GEOFENCE" | "OFFLINE_NOT_ALLOWED" | "UNPLANNED_NOT_ALLOWED" | "LOCATION_DISCLOSURE" | "OPEN_DAY_EXISTS" | "DAY_CLOSED" | "DATE_MISMATCH" | "APPROVAL_PENDING" | "CORRECTION_PENDING" | "ALREADY_DECIDED" | "SELF_APPROVAL_FORBIDDEN" | "NOT_JOINABLE" | "GUARD_FAILED" | "DUPLICATE" | "VERSION_CONFLICT" | "STALE_VERSION" | "PENDING_APPROVAL" | "RECORD_LOCKED" | "FIELD_WORK_NOT_STARTED" | "NOT_FROM_STATE" | "OPERATION_ID_REUSED";
+        SyncErrorReason: "ATTENDANCE_REQUIRED" | "DAY_CHECKED_OUT" | "NOT_OWN_VISIT" | "NOT_ASSIGNEE" | "NOT_DRAFT" | "MOCK_LOCATION" | "OUT_OF_RADIUS" | "OUTSIDE_GEOFENCE" | "OFFLINE_NOT_ALLOWED" | "UNPLANNED_NOT_ALLOWED" | "LOCATION_DISCLOSURE" | "OPEN_DAY_EXISTS" | "DAY_CLOSED" | "DATE_MISMATCH" | "APPROVAL_PENDING" | "CORRECTION_PENDING" | "ALREADY_DECIDED" | "SELF_APPROVAL_FORBIDDEN" | "NOT_JOINABLE" | "GUARD_FAILED" | "DUPLICATE" | "VERSION_CONFLICT" | "STALE_VERSION" | "PENDING_APPROVAL" | "RECORD_LOCKED" | "FIELD_WORK_NOT_STARTED" | "NOT_FROM_STATE" | "HANDED_OVER" | "OPERATION_ID_REUSED";
         SyncPushResult: {
             operationId: string;
             /** @enum {string} */
@@ -16494,6 +16693,10 @@ export interface components {
                     anyOf?: string[];
                     dayId?: string;
                     date?: string;
+                    toUserId?: string;
+                    toUserName?: string | null;
+                    handedOverAt?: string;
+                    conflictId?: string;
                     recordedDate?: string;
                     recordedAt?: string;
                     distanceM?: number;
@@ -17432,6 +17635,8 @@ export interface components {
                 to: unknown;
             }[];
             reason: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
             source: string;
             /** Format: uuid */
             actorUserId: string | null;
@@ -17450,6 +17655,8 @@ export interface components {
             validFrom: string;
             validTo: string | null;
             reason: string | null;
+            /** @enum {string} */
+            systemReason?: "HANDED_OVER";
         };
         Customer360: {
             customer: components["schemas"]["CustomerDetail"];
@@ -17493,6 +17700,8 @@ export interface components {
                 title: string;
                 actorName: string | null;
                 detail: string | null;
+                /** @enum {string} */
+                systemReason?: "HANDED_OVER";
             }[];
             tasks: {
                 /** Format: uuid */
@@ -17752,6 +17961,7 @@ export interface components {
             items: {
                 code: string;
                 labels: components["schemas"]["LanguageLabels"];
+                label: string;
                 unit: string;
                 /** @enum {string} */
                 direction: "UP" | "DOWN" | "NONE";
@@ -17765,6 +17975,262 @@ export interface components {
                 /** @enum {string} */
                 reason: "MODULE" | "PERMISSION";
             }[];
+        };
+        FigurePeriod: {
+            /** @enum {string} */
+            preset: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+        } | {
+            from: string;
+            to: string;
+        } | {
+            /** Format: uuid */
+            periodId: string;
+        };
+        FigureSubject: {
+            /** @enum {string} */
+            kind: "ORG";
+        } | {
+            /** @enum {string} */
+            kind: "NODE";
+            /** Format: uuid */
+            id: string;
+        } | {
+            /** @enum {string} */
+            kind: "USER";
+            /** Format: uuid */
+            id: string;
+        } | {
+            /** @enum {string} */
+            kind: "ME";
+        };
+        FigureFilters: {
+            /** Format: uuid */
+            nodeId?: string;
+            /** Format: uuid */
+            territoryNodeId?: string;
+            /** Format: uuid */
+            teamId?: string;
+            /** Format: uuid */
+            userId?: string;
+        };
+        KpiValuesRequest: {
+            codes: string[];
+            subject?: components["schemas"]["FigureSubject"];
+            filters?: components["schemas"]["FigureFilters"];
+            period: components["schemas"]["FigurePeriod"];
+            /** @enum {string} */
+            compare?: "PREVIOUS";
+            targetType?: string;
+            /** @enum {string} */
+            bucket?: "DAY" | "WEEK" | "MONTH";
+        };
+        KpiBreakdownRequest: {
+            codes: string[];
+            subject?: components["schemas"]["FigureSubject"];
+            filters?: components["schemas"]["FigureFilters"];
+            period: components["schemas"]["FigurePeriod"];
+            /** @enum {string} */
+            compare?: "PREVIOUS";
+            targetType?: string;
+            /** @enum {string} */
+            by: "CHILD_NODES" | "PEOPLE" | "DAY";
+            /** @enum {string} */
+            tree?: "ORG_REPORTING" | "TERRITORY";
+            q?: string;
+            sort?: {
+                /** @enum {string} */
+                by: "NAME" | "DATE" | "VALUE";
+                code?: string;
+                /** @enum {string} */
+                dir: "ASC" | "DESC";
+            };
+            /** @default 1 */
+            page: number;
+            /** @default 25 */
+            pageSize: number;
+        };
+        KpiValue: {
+            code: string;
+            label: string;
+            /** @enum {string} */
+            unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            value: string | null;
+            /** @enum {string} */
+            reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL";
+            missingComponents?: {
+                code: string;
+                label: string;
+                /** @enum {string} */
+                reason: "BUILDING" | "RETENTION";
+            }[];
+            numerator?: string;
+            denominator?: string;
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            /** @enum {string} */
+            level?: "GOOD" | "WARN" | "LOW";
+            definitionVersion: number;
+            definitionChanged?: {
+                from: string;
+                version: number;
+            };
+            previous?: string | null;
+            previousPeriod?: {
+                from: string;
+                to: string;
+            };
+            changePct?: string | null;
+            changePoints?: string | null;
+            current?: string;
+            /** @enum {boolean} */
+            changedSinceClosure?: true;
+            /** @enum {boolean} */
+            closedValueAvailable?: false;
+            trend?: {
+                from: string;
+                to: string;
+                value: string | null;
+                /** @enum {string} */
+                reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL";
+            }[];
+        };
+        KpiValues: {
+            subject: {
+                /** @enum {string} */
+                kind: "ORG" | "NODE" | "USER" | "ME";
+                id?: string;
+                code?: string;
+                name?: string;
+            };
+            period: {
+                from: string;
+                to: string;
+                /** @enum {string} */
+                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
+                /** @enum {string} */
+                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+                periodId?: string;
+                running: boolean;
+                closed: boolean;
+            };
+            currency: string;
+            generatedAt: string;
+            asOf: string;
+            building?: {
+                from: string;
+            };
+            restated?: {
+                on: string;
+                codes: string[];
+            };
+            items: components["schemas"]["KpiValue"][];
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
+            }[];
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+        };
+        KpiBreakdown: {
+            subject: {
+                /** @enum {string} */
+                kind: "ORG" | "NODE" | "USER" | "ME";
+                id?: string;
+                code?: string;
+                name?: string;
+            };
+            period: {
+                from: string;
+                to: string;
+                /** @enum {string} */
+                kind: "DAY" | "WEEK" | "MONTH" | "RANGE";
+                /** @enum {string} */
+                preset?: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+                periodId?: string;
+                running: boolean;
+                closed: boolean;
+            };
+            currency: string;
+            generatedAt: string;
+            asOf: string;
+            building?: {
+                from: string;
+            };
+            restated?: {
+                on: string;
+                codes: string[];
+            };
+            omitted: {
+                code: string;
+                /** @enum {string} */
+                reason: "INACTIVE" | "NOT_DEFINED" | "MODULE" | "PERMISSION" | "SCOPE";
+            }[];
+            columns: {
+                code: string;
+                label: string;
+                /** @enum {string} */
+                unit: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+                /** @enum {string} */
+                direction: "UP" | "DOWN" | "NONE";
+            }[];
+            rows: {
+                key: {
+                    /** @enum {string} */
+                    kind: "NODE" | "USER";
+                    id: string;
+                    code: string;
+                    name: string;
+                    /** @enum {boolean} */
+                    inactive?: true;
+                } | {
+                    /** @enum {string} */
+                    kind: "DAY";
+                    date: string;
+                };
+                values: components["schemas"]["KpiValue"][];
+            }[];
+            totals: components["schemas"]["KpiValue"][];
+            pagination: {
+                page: number;
+                pageSize: number;
+                total: number;
+            };
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+        };
+        KpiPreviewRequest: {
+            code?: string;
+            /** @enum {string} */
+            unit?: "CURRENCY" | "COUNT" | "PERCENT" | "DURATION" | "DISTANCE";
+            formula: components["schemas"]["KpiFormulaInput"];
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            direction: "UP" | "DOWN" | "NONE";
+            thresholds?: components["schemas"]["KpiThresholds"] | null;
+            subject?: components["schemas"]["FigureSubject"];
+            filters?: components["schemas"]["FigureFilters"];
+            period: components["schemas"]["FigurePeriod"];
+            /** @enum {string} */
+            compare?: "PREVIOUS";
+            targetType?: string;
+        };
+        FilterOptions: {
+            available: boolean;
+            items: {
+                id: string;
+                code: string | null;
+                name: string;
+                path?: string;
+                /** @enum {boolean} */
+                inactive?: true;
+            }[];
+            page: number;
+            hasMore: boolean;
         };
         ExportSourceRef: {
             /** @enum {string} */
@@ -18359,6 +18825,74 @@ export interface components {
             customData: {
                 [key: string]: unknown;
             };
+        };
+        VisitHandoverConflictsQuery: {
+            /** Format: uuid */
+            visitId?: string;
+            /** Format: uuid */
+            userId?: string;
+            from?: string;
+            to?: string;
+            /** @default 1 */
+            page: number;
+            /** @default 25 */
+            pageSize: number;
+        };
+        MobileVisitHandoverConflictsQuery: {
+            /** @default 1 */
+            page: number;
+            /** @default 25 */
+            pageSize: number;
+        };
+        VisitHandoverConflict: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            visitId: string;
+            /** Format: uuid */
+            customerId: string;
+            customerName: string | null;
+            plannedDate: string;
+            submittedBy: {
+                /** Format: uuid */
+                id: string;
+                name: string | null;
+            };
+            heldBy: {
+                /** Format: uuid */
+                id: string;
+                name: string | null;
+            };
+            handedOverBy: {
+                /** Format: uuid */
+                id: string;
+                name: string | null;
+            } | null;
+            handedOverAt: string;
+            /** @enum {string} */
+            cause: "STARTED" | "AFTER_HANDOVER" | "TIME_REFUSED" | "NOT_ACCEPTED";
+            refusal: {
+                code: string;
+                reason: string | null;
+            } | null;
+            op: string;
+            action: string | null;
+            clientTime: string;
+            workedAt: string | null;
+            receivedAt: string;
+            payload: {
+                [key: string]: unknown;
+            } | null;
+            payloadHidden: boolean;
+            notStored: string[];
+            positionsRemoved: boolean;
+            files: components["schemas"]["FileMeta"][];
+            otherFiles: {
+                /** Format: uuid */
+                fileId: string;
+                /** Format: uuid */
+                conflictId: string;
+            }[];
         };
         ExpenseViolation: {
             /** @enum {string} */
@@ -37027,6 +37561,40 @@ export interface operations {
             };
         };
     };
+    VisitsAdminController_conflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["VisitHandoverConflict"][];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     VisitsAdminController_detail: {
         parameters: {
             query?: never;
@@ -37048,6 +37616,40 @@ export interface operations {
                         success: true;
                         data: components["schemas"]["VisitDetail"];
                         meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileVisitsController_mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["VisitHandoverConflict"][];
+                        meta: components["schemas"]["ResponseMeta"];
+                        pagination?: components["schemas"]["Pagination"];
                     };
                 };
             };
@@ -38510,6 +39112,43 @@ export interface operations {
             };
         };
     };
+    KpiDefinitionsController_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KpiPreviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiValues"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     KpiDefinitionsController_update: {
         parameters: {
             query?: never;
@@ -38604,6 +39243,238 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["KpiList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    KpisController_values: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KpiValuesRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiValues"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    KpisController_breakdown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KpiBreakdownRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiBreakdown"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileKpisController_values: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KpiValuesRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiValues"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileKpisController_breakdown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KpiBreakdownRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["KpiBreakdown"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    FilterOptionsController_options: {
+        parameters: {
+            query: {
+                for: "KPI" | "DASHBOARD" | "REPORT" | "DATASET" | "CALENDAR" | "MAP";
+                key?: string;
+                kind: "NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER";
+                q?: string;
+                ids?: string;
+                includeInactive?: "true" | "false";
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FilterOptions"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    MobileFilterOptionsController_options: {
+        parameters: {
+            query: {
+                for: "KPI" | "DASHBOARD" | "REPORT" | "DATASET" | "CALENDAR" | "MAP";
+                key?: string;
+                kind: "NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER";
+                q?: string;
+                ids?: string;
+                includeInactive?: "true" | "false";
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["FilterOptions"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

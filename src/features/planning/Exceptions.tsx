@@ -6,6 +6,7 @@
  * carry-forward count). The detail shows the full carry-forward chain: pending work never disappears and every step
  * stays on record. A carry-forward waiting for approval blocks other actions (409 APPROVAL_PENDING).
  */
+import { reasonText } from '@/features/handover/systemReason';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useP8Paths } from './paths';
@@ -361,7 +362,7 @@ function ExceptionDrawer({ id, onClose, onChanged }: { id: string; onClose: () =
                       <p className="text-xs text-ink-3">
                         {fmt.dateTime(c.at)}
                         {c.reasonCode ? ` · ${workReasonText(c.reasonCode, {}) ?? reasons.label(c.reasonCode)}` : ''}
-                        {c.remark ? ` · ${c.remark}` : ''}
+                        {reasonText(c.remark, c.systemReason) ? ` · ${reasonText(c.remark, c.systemReason)}` : ''}
                       </p>
                     </li>
                   ))}

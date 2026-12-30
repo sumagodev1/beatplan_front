@@ -16,7 +16,7 @@
 import { ApiError, mockCursorPage, mockPage, type MockRequest, type MockServer } from '@/api';
 import { assertChangedYear, MOCK_YEAR_RANGE, outOfYearRange } from '@/api/mockDateRange';
 import { loadJSON, saveJSON } from '@/store/persist';
-import { mockActiveDevices, mockDeviceLimitOf, setMockMeFormats } from '@/auth/mock/mockAuth';
+import { mockActiveDevices, mockDeviceLimitOf, mockPhoneDevices, setMockMeFormats } from '@/auth/mock/mockAuth';
 import { usePlatform } from '@/store/platform';
 import { ensureWorkspace } from '@/store/workspaces';
 import { uuid } from '@/lib/utils';
@@ -33,6 +33,7 @@ import { csvObjects, toCsv } from '@/features/studio/csv';
 import { PERMS7, IMPORT_KINDS, IMPORT_PERM, type ImportKind, type Perm7 } from './perms';
 import { areaKm2, bboxOf, checkGeometry, DEFAULT_MAX_VERTICES, DEFAULT_NAME_THRESHOLD, FUZZY_RADIUS_M, haversineM, nameSimilarity, normCode, normPhone, normTaxId, outerRings, parseBoundaryFile, pointInGeometry, polygonFromPoints, vertexCount } from './geo';
 import { formatIdPattern, idPatternValid } from './idPattern';
+import { HANDED_OVER, reasonOf as storedReason } from '@/features/handover/systemReason';
 import { DATE_FORMATS, GEOFENCE_RADIUS_M, TIME_FORMATS, WEEKDAYS, type Geometry, type HistoryRow, type ImportRow, type ImportStatus, type Labels, type Weekday } from './schemas';
 
 const KEY = 'mockOrgCore.v3';
@@ -1724,8 +1725,23 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       return { def, mode, toUserId, count: def.items(c, userId, from).length };
     });
   };
-  const handOver = (c: Caller, userId: string, plan: ReturnType<typeof planMoves>, from: string, reason: string, preview: boolean) =>
-    plan.map((p) => ({ group: p.def.key, mode: p.mode, toUserId: p.toUserId, count: p.mode === 'KEEP' || p.count === 0 || preview ? p.count : p.def.apply(c, userId, p.mode, p.toUserId, from, reason) }));
+  /**
+   * P11-C51 `contact` as it is before the move, and its warnings (never a refusal): the last working day as named, else
+   * the day before today; the mock phones report no unsent counts (null = not known), so only NO_CONTACT_SINCE_WORKING_DAY.
+   */
+  const phoneContact = (c: Caller, userId: string, lastWorkingDay: string | null, unsentAfter: 'CANNOT_BE_SENT' | 'STILL_ACCEPTED') => {
+    const devices = mockPhoneDevices(c.tenantId, userId);
+    const lastContactAt = devices.reduce<string | null>((a, d) => (d.lastSeenAt && (!a || d.lastSeenAt > a) ? d.lastSeenAt : a), null);
+    const day = lastWorkingDay && lastWorkingDay < today() ? lastWorkingDay : addDays(today(), -1);
+    return { lastContactAt, lastWorkReceivedAt: null, lastWorkingDay: day, devices, unsentAfter };
+  };
+  const contactWarnings = (x: ReturnType<typeof phoneContact>) =>
+    (x.devices.length > 0 || x.lastContactAt) && x.lastWorkingDay && (!x.lastContactAt || x.lastContactAt.slice(0, 10) < x.lastWorkingDay)
+      ? [{ code: 'NO_CONTACT_SINCE_WORKING_DAY', params: { lastContactAt: x.lastContactAt, lastWorkingDay: x.lastWorkingDay } as Record<string, unknown> }]
+      : [];
+  const handOver = (c: Caller, userId: string, plan: ReturnType<typeof planMoves>, from: string, preview: boolean) =>
+    // P11-C65: the typed reason stays with the office (transfer history, audit); the work's histories get the neutral code
+    plan.map((p) => ({ group: p.def.key, mode: p.mode, toUserId: p.toUserId, count: p.mode === 'KEEP' || p.count === 0 || preview ? p.count : p.def.apply(c, userId, p.mode, p.toUserId, from, HANDED_OVER) }));
   /** Where a person stands on `day` (placements / memberships valid that day; manager = nearest ancestor's primary person). */
   const snapshotOn = (c: Caller, userId: string, day: string) => {
     const rep = mockPrimaryNodeOf(c.tenantId, userId, REPORTING_TREE, day);
@@ -1791,7 +1807,8 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     at: h.at,
     effectiveOn: h.effectiveOn,
     actor: h.actorUserId ? { id: h.actorUserId, name: userName(c.tenantId, h.actorUserId) ?? '' } : null,
-    reason: h.reason,
+    // why somebody was moved or left is a personnel matter (P11-C65, server 48a4dd4): only for the office
+    reason: c.perms.has('hierarchy.assignment.manage') || c.perms.has('employee.record.edit') ? h.reason : null,
     fromStatus: h.fromStatus,
     toStatus: h.toStatus,
     before: h.before,
@@ -1841,7 +1858,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     const curNode = mockPrimaryNodeOf(c.tenantId, userId, REPORTING_TREE, from);
     if (toNodeId && curNode === toNodeId) warnings.push({ code: 'SAME_REPORTING_NODE', params: {} });
     const approvalsBefore = pendingApprovals(c, userId).asApprover;
-    const reassignments = handOver(c, userId, plan, from, reason, preview);
+    const contact = phoneContact(c, userId, null, 'STILL_ACCEPTED');
+    warnings.push(...contactWarnings(contact));
+    const reassignments = handOver(c, userId, plan, from, preview);
     let after: MoveSnap;
     if (preview) {
       const team = teamId === undefined ? before.team : teamId ? { id: teamId, name: c.t.teams.find((x) => x.id === teamId)?.name ?? '' } : null;
@@ -1882,6 +1901,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       revokedDevices: 0,
       warnings,
       historyId: null as string | null,
+      contact,
     };
     if (preview) return out;
     const h: MEmpHist = { id: uuid(), userId, type: 'TRANSFER', at: nowIso(), effectiveOn: from, actorUserId: c.userId, reason, fromStatus: null, toStatus: null, before, after, reassignments };
@@ -1916,7 +1936,9 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     const before = moveSnap(c, userId, d);
     const warnings: { code: string; params: Record<string, unknown> }[] = plan.filter((p) => p.mode === 'KEEP' && p.count > 0).map((p) => ({ code: 'WORK_LEFT_WITH_PERSON', params: { group: p.def.key, count: p.count } }));
     const approvals = pendingApprovals(c, userId).asApprover;
-    const reassignments = handOver(c, userId, plan, from, reason, preview);
+    const contact = phoneContact(c, userId, last, 'CANNOT_BE_SENT');
+    warnings.push(...contactWarnings(contact));
+    const reassignments = handOver(c, userId, plan, from, preview);
     const devices = revokeDevices ? 1 : 0;
     let after: MoveSnap;
     if (preview) after = kind === 'EXIT' ? { status: to, reporting: null, territories: [], team: null, calendarId: before.calendarId } : { ...before, status: to };
@@ -1943,6 +1965,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       revokedDevices: devices,
       warnings,
       historyId: null as string | null,
+      contact,
     };
     if (preview) return out;
     const h: MEmpHist = { id: uuid(), userId, type: 'EXIT', at: nowIso(), effectiveOn: last, actorUserId: c.userId, reason, fromStatus: null, toStatus: null, before, after, reassignments };
@@ -3030,7 +3053,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
         .filter((h) => h.customerId === x.id)
         .slice()
         .reverse()
-        .map(({ customerId: _c, ...h }) => (void _c, { ...h, actorName: userName(c.tenantId, h.actorUserId) }));
+        .map(({ customerId: _c, ...h }) => (void _c, { ...h, ...storedReason(h.reason), actorName: userName(c.tenantId, h.actorUserId) }));
     })
     .on('GET', '/admin/customers/:id/360', (req) => {
       const c = need(req, 'customerView');
@@ -3041,7 +3064,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       const timeline = [
         ...c.t.customerHistory
           .filter((h) => h.customerId === x.id)
-          .map((h) => ({ id: h.id, at: h.at, kind: 'HISTORY' as const, title: h.action, actorName: userName(c.tenantId, h.actorUserId), detail: h.changes.length ? h.changes.map((k) => k.field).join(', ') : h.reason })),
+          .map((h) => ({ id: h.id, at: h.at, kind: 'HISTORY' as const, title: h.action, actorName: userName(c.tenantId, h.actorUserId), ...(h.changes.length ? { detail: h.changes.map((k) => k.field).join(', ') } : { detail: storedReason(h.reason).reason, systemReason: storedReason(h.reason).systemReason }) })),
         ...vs.filter((v) => v.date < d).map((v) => ({ id: `v-${v.id}`, at: `${v.date}T12:00:00.000Z`, kind: 'VISIT' as const, title: v.status, actorName: userName(c.tenantId, v.employeeId), detail: v.outcome })),
         ...notesOf(c, x.id).map((n) => ({ id: `n:${n.id}`, at: n.createdAt, kind: 'NOTE' as const, title: 'NOTE', actorName: n.author.name, detail: n.text })),
       ]
@@ -3063,7 +3086,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
         assignments: c.t.customerAssignments
           .filter((a) => a.customerId === x.id)
           .sort((a, b) => b.validFrom.localeCompare(a.validFrom))
-          .map((a) => ({ id: a.id, userId: a.userId, userName: userName(c.tenantId, a.userId), territoryNodeId: a.territoryNodeId, territoryName: a.territoryNodeId ? (nodeIndex(c.tenantId).get(a.territoryNodeId)?.name ?? null) : null, validFrom: a.validFrom, validTo: a.validTo, reason: a.reason })),
+          .map((a) => ({ id: a.id, userId: a.userId, userName: userName(c.tenantId, a.userId), territoryNodeId: a.territoryNodeId, territoryName: a.territoryNodeId ? (nodeIndex(c.tenantId).get(a.territoryNodeId)?.name ?? null) : null, validFrom: a.validFrom, validTo: a.validTo, ...storedReason(a.reason) })),
         timeline,
         notes: notesOf(c, x.id).slice(0, 20),
         modules: { orders: false, collections: false },
@@ -3201,7 +3224,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
   const beatHistPush = (c: Caller, beat: MBeat, action: MBeatHist['action'], changes: Record<string, unknown>, reason: string | null) =>
     c.t.beatHistory.push({ id: uuid(), beatId: beat.id, at: nowIso(), version: beat.version, action, changes, reason, actorUserId: c.userId });
   const assigneeName = (c: Caller, a: MBeatAssign) => (a.kind === 'USER' ? userName(c.tenantId, a.targetId) : (c.t.teams.find((x) => x.id === a.targetId)?.name ?? null));
-  const assigneeDto = (c: Caller, a: MBeatAssign) => ({ id: a.id, kind: a.kind, targetId: a.targetId, name: assigneeName(c, a), effectiveFrom: a.effectiveFrom, effectiveTo: a.effectiveTo, reason: a.reason });
+  const assigneeDto = (c: Caller, a: MBeatAssign) => ({ id: a.id, kind: a.kind, targetId: a.targetId, name: assigneeName(c, a), effectiveFrom: a.effectiveFrom, effectiveTo: a.effectiveTo, ...storedReason(a.reason) });
   /** Users an assignment covers (a TEAM → its members on `day`). */
   const coveredUsers = (c: Caller, a: MBeatAssign, day = today()) => (a.kind === 'USER' ? [a.targetId] : c.t.members.filter((m) => m.teamId === a.targetId && validOn(m, day)).map((m) => m.userId));
   /** Scope: ORG all; else created by the caller, or a current / future assignee visible; TERRITORY_SUBTREE also by node. */
@@ -3253,7 +3276,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
       .filter((h) => h.beatId === beatId)
       .slice()
       .reverse()
-      .map(({ beatId: _b, ...h }) => (void _b, { ...h, actorName: userName(c.tenantId, h.actorUserId) }));
+      .map(({ beatId: _b, ...h }) => (void _b, { ...h, ...storedReason(h.reason), actorName: userName(c.tenantId, h.actorUserId) }));
   const beatDetail = (c: Caller, b: MBeat) => {
     const inScope = customerScope(c);
     // §11.8.6: members outside the caller's customer scope keep their place but every other field is null.

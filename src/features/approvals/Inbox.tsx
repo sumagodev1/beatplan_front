@@ -400,7 +400,7 @@ export function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose:
               />
             </div>
           </section>
-          {act && <ActionDialog r={r} action={act} onClose={(changed) => { setAct(null); if (changed) reload(); }} />}
+          {act && <ActionDialog key={act} r={r} action={act} onSwitch={setAct} onClose={(changed) => { setAct(null); if (changed) reload(); }} />}
         </div>
       )}
     </Drawer>
@@ -491,7 +491,7 @@ function ActionsBar({ r, onAct }: { r: ApprovalRequestDetail; onAct: (a: Approva
 }
 
 const COMMENT_REQUIRED: ApprovalAction[] = ['REJECT', 'RETURN', 'DELEGATE', 'COMMENT'];
-function ActionDialog({ r, action, onClose }: { r: ApprovalRequestDetail; action: ApprovalAction; onClose: (changed: boolean) => void }) {
+function ActionDialog({ r, action, onClose, onSwitch }: { r: ApprovalRequestDetail; action: ApprovalAction; onClose: (changed: boolean) => void; onSwitch?: (a: ApprovalAction) => void }) {
   const [comment, setComment] = useState('');
   const [to, setTo] = useState('');
   const [busy, setBusy] = useState(false);
@@ -500,6 +500,8 @@ function ActionDialog({ r, action, onClose }: { r: ApprovalRequestDetail; action
   const op = useOperationId();
   const needComment = COMMENT_REQUIRED.includes(action);
   const stale = error instanceof ApiError && error.code === 'CONFLICT' && ['REQUEST_CHANGED', 'ALREADY_DECIDED'].includes(String((error.details as { reason?: string } | undefined)?.reason));
+  // P11-C65: the person who would get the work has left or is out of range; the request stays open, nothing moved
+  const receiverGone = error instanceof ApiError && error.code === 'CONFLICT' && (error.details as { reason?: string } | undefined)?.reason === 'RECEIVER_NOT_AVAILABLE';
   const run = async () => {
     setBusy(true);
     setError(null);
@@ -524,6 +526,11 @@ function ActionDialog({ r, action, onClose }: { r: ApprovalRequestDetail; action
       footer={
         stale ? (
           <Button variant="primary" onClick={() => onClose(true)} data-testid="ai-reload">{t('ai.reload')}</Button>
+        ) : receiverGone && onSwitch && r.can.reject ? (
+          <>
+            <Button variant="ghost" onClick={() => onClose(false)}>{t('common.cancel')}</Button>
+            <Button variant="danger" onClick={() => onSwitch('REJECT')} data-testid="ai-reject-instead">{t('ai.rejectInstead')}</Button>
+          </>
         ) : (
           <>
             <Button variant="ghost" onClick={() => onClose(false)} disabled={busy}>{t('common.cancel')}</Button>

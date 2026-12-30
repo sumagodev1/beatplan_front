@@ -39,6 +39,21 @@ function monthEnd(day: IsoDate): IsoDate {
 }
 
 /**
+ * The points of a trend as the server cuts them (§8.2a v2.5): the first and last week or month are cut at the period, a
+ * point that begins after today is left out.
+ */
+export function trendSteps(from: IsoDate, to: IsoDate, bucket: 'DAY' | 'WEEK' | 'MONTH', today: IsoDate, weekStart: number): { from: IsoDate; to: IsoDate }[] {
+  const out: { from: IsoDate; to: IsoDate }[] = [];
+  for (let d = from; d <= to && d <= today;) {
+    const end = bucket === 'DAY' ? d : bucket === 'WEEK' ? addDays(weekStartOf(d, weekStart), 6) : monthEnd(d);
+    const last = end < to ? end : to;
+    out.push({ from: d, to: last });
+    d = addDays(last, 1);
+  }
+  return out;
+}
+
+/**
  * The days a preset covers, as the server reads it on `today` (§8.2a): THIS_WEEK / THIS_MONTH are the whole week or
  * month (the server does not count days after today), LAST_7_DAYS / LAST_30_DAYS end today.
  */

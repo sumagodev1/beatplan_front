@@ -404,6 +404,8 @@ interface MClosure {
   summaries: ({ userId: string; userName: string; nodeId: string | null; nodeName: string | null } & Record<string, unknown> & {
       employees: number;
       planned: number;
+      /** B4b: absent in a summary frozen before it (the server reads NULL as `planned`). */
+      plannedToDate?: number;
       completed: number;
       missed: number;
       pending: number;
@@ -4542,6 +4544,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   type Figures = {
     employees: number;
     planned: number;
+    /** B4b (§2.2 `planned_to_date`): the planned visits whose day is over (today's once done or missed); a closure counts all. */
+    plannedToDate: number;
     completed: number;
     missed: number;
     pending: number;
@@ -4564,11 +4568,14 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
   };
   const pctOf = (a: number, b: number) => (b ? round2((a / b) * 100) : null);
   /** One employee's week (Planned = the week's VISIT work once; Missed / Pending = item states; moves from the chain). */
-  const figuresOf = (c: Caller, per: MPeriod, userId: string): Figures => {
+  const figuresOf = (c: Caller, per: MPeriod, userId: string, closing = false): Figures => {
     const plans = c.t.plans.filter((p) => p.kind === 'WEEK' && p.periodId === per.id && p.ownerUserId === userId && p.status !== 'CANCELLED');
     const its = plans.flatMap((p) => itemsOf(c.t, p.id)).filter((i) => i.itemType === 'VISIT' && i.customerId);
     const ids = new Set(its.map((i) => i.id));
-    const planned = its.filter((i) => !(i.originItemId && ids.has(i.originItemId))).length;
+    const counted = its.filter((i) => !(i.originItemId && ids.has(i.originItemId)));
+    const planned = counted.length;
+    const day = today();
+    const plannedToDate = closing ? planned : counted.filter((i) => i.date < day || (i.date === day && !['PLANNED', 'PENDING'].includes(itemState(c.t, i)))).length;
     const vs = c.t.visits.filter((v) => v.userId === userId && v.date >= per.startDate && v.date <= per.endDate);
     const completed = vs.filter((v) => v.status === 'COMPLETED');
     const unplanned = completed.filter((v) => !v.itemId).length;
@@ -4579,6 +4586,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     return {
       employees: 1,
       planned,
+      plannedToDate,
       completed: completed.length,
       missed: its.filter((i) => itemState(c.t, i) === 'MISSED').length,
       pending: its.filter((i) => itemState(c.t, i) === 'PENDING').length,
@@ -4590,7 +4598,8 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       collection: completed.reduce((s, v) => s + v.collection, 0),
       coveragePct: pctOf(visited, assigned),
       productivePct: pctOf(productive, completed.length),
-      adherencePct: pctOf(completed.length - unplanned, planned),
+      // §2.3 visit_adherence_pct: planned to date in the denominator, so a running week does not start at 0 % each morning
+      adherencePct: pctOf(completed.length - unplanned, plannedToDate),
       // Week targets of a type whose kpiKey is completed_visits: this person's share.
       ...(() => {
         const shares = c.t.targets
@@ -4612,6 +4621,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
     return {
       employees: add('employees'),
       planned: add('planned'),
+      plannedToDate: add('plannedToDate'),
       completed,
       missed: add('missed'),
       pending: add('pending'),
@@ -4623,7 +4633,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       collection: add('collection'),
       coveragePct: pctOf(add('_visited'), add('_assigned')),
       productivePct: pctOf(add('_productive'), completed),
-      adherencePct: pctOf(completed - add('unplanned'), add('planned')),
+      adherencePct: pctOf(completed - add('unplanned'), add('plannedToDate')),
       target,
       achievementPct: target !== null ? pctOf(completed, target) : null,
       gap: target !== null ? Math.max(0, target - completed) : null,
@@ -4682,7 +4692,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       const under = nodeId ? usersInSubtree(c.tenantId, nodeId) : null;
       const closure = c.t.closures.find((x) => x.periodId === per.id) ?? null;
       const all: (Figures & { userId: string; userName: string; nodeId: string | null; nodeName: string | null })[] = closure
-        ? closure.summaries
+        ? closure.summaries.map((r) => ({ ...r, plannedToDate: r.plannedToDate ?? r.planned }))
         : weekOwners(c, per).map((u) => ({
             ...figuresOf(c, per, u),
             userId: u,
@@ -4759,7 +4769,7 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
         }
       // 2. Frozen per-employee summary (week-end state).
       const summaries = owners.map((u) => ({
-        ...figuresOf(c, per, u),
+        ...figuresOf(c, per, u, true),
         userId: u,
         userName: userName(c.tenantId, u) ?? '',
         nodeId: nodeOfUser(c.tenantId, u),

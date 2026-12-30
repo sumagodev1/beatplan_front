@@ -176,7 +176,20 @@ type Col = { key: string; label: string; cell: (r: WeekFigures) => ReactNode };
 function useColumns(): Col[] {
   const fmt = usePlanFormat();
   return [
-    { key: 'planned', label: t('p8.close.planned'), cell: (r) => fmt.num(r.planned) },
+    {
+      key: 'planned',
+      label: t('p8.close.planned'),
+      // B4b: in a running week adherence counts only what was due by now; say that number when it differs
+      cell: (r) =>
+        typeof r.plannedToDate === 'number' && r.plannedToDate !== r.planned ? (
+          <span className="inline-flex flex-col" data-testid="week-planned-to-date">
+            <span>{fmt.num(r.planned)}</span>
+            <span className="text-xs text-ink-3">{tn('p11.close.plannedToDate', r.plannedToDate, { n: fmt.num(r.plannedToDate) })}</span>
+          </span>
+        ) : (
+          fmt.num(r.planned)
+        ),
+    },
     { key: 'completed', label: t('p8.close.completed'), cell: (r) => fmt.num(r.completed) },
     { key: 'missed', label: t('p8.close.missed'), cell: (r) => fmt.num(r.missed) },
     { key: 'pending', label: t('p8.close.pending'), cell: (r) => fmt.num(r.pending) },

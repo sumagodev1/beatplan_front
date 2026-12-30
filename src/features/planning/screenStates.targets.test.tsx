@@ -136,4 +136,38 @@ describe('My targets', () => {
     expectDenied();
     expect(api.targetsAchievement).not.toHaveBeenCalled();
   });
+  it('a planned figure that is not known shows "—" and why, never empty or 0 (P11-B98)', async () => {
+    grant('target.record.view');
+    const type = (code: string) => ({ code, labels: { en: code }, unit: 'COUNT', aggregation: 'SUM', kpiKey: null });
+    api.targetsAchievement.mockResolvedValue({
+      ...emptyAchievement('WEEK'),
+      items: [
+        { typeCode: 'ORDERS', type: type('ORDERS'), target: 40, planned: null, plannedReason: 'NO_BASE', actual: 12, gap: 28, achievementPct: 30 },
+        { typeCode: 'CALLS', type: type('CALLS'), target: 10, planned: null, actual: 2, gap: 8, achievementPct: 20 },
+        { typeCode: 'NEW', type: type('NEW'), target: 5, planned: null, plannedReason: 'LATER_REASON', actual: 1, gap: 4, achievementPct: 20 },
+      ],
+    });
+    show();
+    const why = await screen.findAllByTestId('planned-not-known');
+    expect(why.map((x) => x.textContent)).toEqual([`—${t('p11.target.plannedReason.NO_BASE')}`, `—${t('p11.target.plannedReason.other')}`]);
+  });
+
+  it('an empty achievement says why: SCOPE without a target value is "you can\'t see the figures of this target" (§3.3)', async () => {
+    grant('target.record.view');
+    const type = (code: string) => ({ code, labels: { en: code }, unit: 'COUNT', aggregation: 'SUM', kpiKey: null });
+    const row = (code: string, over: Record<string, unknown>) => ({ typeCode: code, type: type(code), target: 10, planned: 5, actual: null, gap: null, achievementPct: null, ...over });
+    api.targetsAchievement.mockResolvedValue({
+      ...emptyAchievement(),
+      items: [
+        row('A', { reason: 'SCOPE', target: null }),
+        row('B', { reason: 'SCOPE' }),
+        row('C', { reason: 'PARTIAL', actual: 3 }),
+        row('D', { reason: 'BUILDING' }),
+        row('E', { actual: 4, gap: 6, achievementPct: 40 }),
+      ],
+    });
+    show();
+    const why = await screen.findAllByTestId('achievement-not-known');
+    expect(why.map((x) => x.textContent)).toEqual([`—${t('p11.target.notOpen')}`, `—${t('insights.hiddenOnly')}`, `—${t('insights.targetPartial')}`, `—${t('insights.buildingValue')}`]);
+  });
 });

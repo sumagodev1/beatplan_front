@@ -3143,15 +3143,25 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       achievementPct: target ? round2((actual / target) * 100) : null,
     };
   };
-  /** §11.3: "planned" of a type the visits do not measure = the subject node's monthly COMMITMENT items of that metric. */
-  const committedOf = (c: Caller, per: MPeriod, typeCode: string, nodeId: string): number | null => {
-    const plans = c.t.plans.filter((p) => p.kind === 'MONTH' && p.nodeId === nodeId && p.periodId === per.id && !['REJECTED', 'CANCELLED'].includes(p.status));
+  /**
+   * §11.3: "planned" of a type the visits do not measure = the subject node's monthly COMMITMENT items of that metric, in
+   * the months the period touches; as the server (P11-B98, targets.service commitsMany): their sum when the period covers
+   * each of those months whole, else NO_BASE — a monthly commitment is never split into weeks.
+   */
+  const committedOf = (c: Caller, per: MPeriod, typeCode: string, nodeId: string): { planned: number | null; plannedReason?: 'NO_BASE' } => {
+    const months = new Map(c.t.periods.filter((p) => p.kind === 'MONTH' && p.startDate <= per.endDate && p.endDate >= per.startDate).map((p) => [p.id, p]));
+    const plans = c.t.plans.filter((p) => p.kind === 'MONTH' && p.nodeId === nodeId && months.has(p.periodId) && !['REJECTED', 'CANCELLED'].includes(p.status));
     const its = c.t.items.filter((i) => !i.removed && i.itemType === 'COMMITMENT' && i.metricCode === typeCode && plans.some((p) => p.id === i.planId));
-    return its.length ? round2(its.reduce((acc, i) => acc + (i.value ?? 0), 0)) : null;
+    if (!its.length) return { planned: null };
+    const whole = its.every((i) => {
+      const m = months.get(plans.find((p) => p.id === i.planId)!.periodId)!;
+      return m.startDate >= per.startDate && m.endDate <= per.endDate;
+    });
+    return whole ? { planned: round2(its.reduce((acc, i) => acc + (i.value ?? 0), 0)) } : { planned: null, plannedReason: 'NO_BASE' };
   };
   const achievementOf = (c: Caller, per: MPeriod, typeCode: string, people: Set<string>, target: number | null, nodeId?: string | null) => {
     const k = kpiOf(c, per, typeCode, people, target);
-    return { typeCode, type: typeOf(c.tenantId, typeCode)!, ...k, planned: k.planned ?? (nodeId ? committedOf(c, per, typeCode, nodeId) : null) };
+    return { typeCode, type: typeOf(c.tenantId, typeCode)!, ...k, ...(k.planned === null && nodeId ? committedOf(c, per, typeCode, nodeId) : {}) };
   };
   const rootNode = (tenantId: string) => mockTreeNodes(tenantId, REPORTING_TREE).find((n) => n.parentId === null && n.status === 'ACTIVE')?.id ?? null;
   const nodeName = (tenantId: string, id: string | null) => (id ? (mockTreeNodes(tenantId, REPORTING_TREE).find((n) => n.id === id)?.name ?? null) : null);

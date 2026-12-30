@@ -630,6 +630,9 @@ export const enP11 = {
   'p11.planWarn.DUPLICATE_VISIT': 'On {date}: planned more than once: {names}.',
   'p11.planWarn.EXCEEDS_PARENT.one':
     'In {month}: {planned} {visits} where the approved monthly commitment allows {max}. This change did not add to that month; {n} of them was given by others: {names}.',
+  'p11.target.plannedReason.NO_BASE': 'Planned is set for whole months, not for shorter periods.',
+  'p11.target.plannedReason.other': 'Not known for this period.',
+  'p11.target.notOpen': 'You can’t see the figures of this target',
   'p11.planWarn.EXCEEDS_PARENT': 'In {month}: {planned} {visits} where the approved monthly commitment allows {max}. This change did not add to that month; {n} of them were given by others: {names}.',
   'p11.planWarn.EXCEEDS_PARENT.none': 'In {month}: {planned} {visits} where the approved monthly commitment allows {max}. This change did not add to that month.',
   'p11.planWarn.unknown': 'On {date}: one more point needs checking (code {code}).',

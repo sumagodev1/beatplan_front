@@ -373,4 +373,14 @@ describe('figures mock (until kpi-fix.json)', () => {
     expect(list.rows.map((r) => r.key)).toEqual([a.key]);
     expect((await err(insightsApi.values({ codes: ['completed_visits'], period: { preset: 'LAST_WEEK' }, filters: { userId: '00000000-0000-4000-8000-000000000000' } }))).code).toBe('NOT_FOUND');
   });
+
+  it.each([
+    ['DAY', '2026-07-01', '2026-09-30', 92],
+    ['MONTH', '2025-10-01', '2026-10-01', 366],
+  ] as const)('trend %s from %s to %s (%i days, the most the server takes) is answered; one day more is OUT_OF_RANGE on bucket', async (bucket, from, to, _days) => {
+    const a = await insightsApi.values({ codes: ['completed_visits'], subject: { kind: 'ORG' }, period: { from, to }, bucket });
+    expect(a.items[0].trend!.length).toBeGreaterThan(0);
+    const over = await err(insightsApi.values({ codes: ['completed_visits'], subject: { kind: 'ORG' }, period: { from: addDays(from, -1), to }, bucket }));
+    expect(over.code).toBe('VALIDATION_FAILED');
+  });
 });

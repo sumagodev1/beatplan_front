@@ -11,7 +11,7 @@
  * - Without a subject the server chooses it (P11-C40); when it chose the caller (a person not placed in a team) rows of
  *   people or nodes are refused (`by` NOT_ALLOWED) and the list says there is no team instead of an error.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError } from '@/api';
 import { useAsync } from '@/auth/hooks';
 import { t } from '@/i18n';
@@ -80,20 +80,28 @@ export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE'
         ...(search ? { q: search } : {}),
         page,
         pageSize: PAGE_SIZE,
-      }),
+      }).then((answer) => ({ key, answer })),
     [key, page],
   );
-  const a = res.data;
+  // another page of the same question: the rows and the pager stay while it loads (the focus stays on the pager)
+  const turning = res.loading && res.data?.key === key;
+  const a = res.data?.key === key && (!res.loading || turning) ? res.data.answer : undefined;
+  // a page that became empty meanwhile (fewer rows now): go back to the last page that has rows
+  const emptyLater = !!a && a.rows.length === 0 && a.pagination.page > 1 && !res.loading;
+  const lastPage = a ? Math.max(1, Math.ceil(a.pagination.total / a.pagination.pageSize)) : 1;
+  useEffect(() => {
+    if (emptyLater) setPaged({ key, page: Math.min(lastPage, page - 1) });
+  }, [emptyLater, lastPage, key, page]);
   const rowName = (k: KpiBreakdown['rows'][number]['key']) => (k.kind === 'DAY' ? fmt.date(k.date) : k.name);
   const listed = by !== 'DAY';
   const listSentence = !!a?.hiddenPeople && a.totals.some((v) => !v.hiddenPeople);
   const noTeam = !subject && by !== 'DAY' && isByRefused(res.error);
   return (
-    <section data-testid={testId} className="mb-4">
+    <section data-testid={testId} className="mb-4" aria-busy={res.loading}>
       <h2 className="mb-2 text-sm font-semibold text-ink">{title}</h2>
       <InsightAnswer
         card
-        loading={res.loading}
+        loading={(res.loading && !turning) || emptyLater}
         error={noTeam ? null : res.error}
         empty={noTeam || (!!a && a.rows.length === 0)}
         onRetry={res.reload}

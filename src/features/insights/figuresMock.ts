@@ -176,7 +176,7 @@ export function installFiguresMock(server: MockServer, auth: { tenantCaller(req:
       const b = strict(req.body, VALUES_KEYS) as unknown as KpiValuesRequest;
       const r = resolve(req, b, valuesRequestIssues(b));
       // the server: too many days for the step → OUT_OF_RANGE (DAY 92, WEEK and MONTH 366); DAY with period measures → NOT_ALLOWED
-      const length = daysBetween(r.period.from, r.period.to) + 1;
+      const length = daysBetween(r.period.from, r.period.to);
       if (b.bucket && !allowedBuckets([], length).includes(b.bucket)) throw invalid([{ path: 'bucket', code: 'OUT_OF_RANGE', params: { maxDays: b.bucket === 'DAY' ? 92 : 366 } }]);
       if (b.bucket && !allowedBuckets(r.items, length).includes(b.bucket)) throw invalid([{ path: 'bucket', code: 'NOT_ALLOWED' }]);
       const n = narrowed(r, r.fixture ? subjectOf(r, r.subject) : null);

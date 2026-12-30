@@ -69,6 +69,24 @@ describe('PeopleBreakdown paging', () => {
     await waitFor(() => expect(f).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, q: 'P' })));
   });
 
+  it('while the next page loads, the rows and the pager stay (the focus stays on the pager)', async () => {
+    let release: (() => void) | null = null;
+    const f = vi.fn(async (r: KpiBreakdownRequest) => {
+      if ((r.page ?? 1) > 1) await new Promise<void>((done) => (release = done));
+      return answer(r.page ?? 1, (r.page ?? 1) === 1 ? 100 : 30, 130);
+    });
+    render(<PeopleBreakdown codes={['a']} period={{ preset: 'THIS_WEEK' }} title="T" testId="pb" fetchBreakdown={f} />);
+    await screen.findAllByTestId('pb-row');
+    const next = screen.getByRole('button', { name: /next/i });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByTestId('pb-row')).toHaveLength(100);
+    expect(document.activeElement).toBe(next);
+    release!();
+    await waitFor(() => expect(screen.getAllByTestId('pb-row')).toHaveLength(30));
+  });
+
   it('Performance has no figure above the table, so its sentence names none', async () => {
     render(<PeopleBreakdown codes={['a']} period={{ preset: 'THIS_WEEK' }} title="T" testId="pb" figureAbove={false} fetchBreakdown={async () => answer(1, 2, 2)} />);
     expect(await screen.findByTestId('pb-outside')).toHaveTextContent('The total adds the rows that match; work outside these rows is not in it.');

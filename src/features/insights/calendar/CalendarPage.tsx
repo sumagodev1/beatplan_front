@@ -125,6 +125,8 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
         for (const [k, v] of Object.entries(patch))
           if (v === null) next.delete(k);
           else next.set(k, v);
+        // the view shown is written with every change, so what is left out of the address never changes it
+        if (!next.get('view')) next.set('view', view);
         // another day, period or view: the pages of the day's lists start again
         if (['day', 'month', 'date', 'view'].some((k) => k in patch)) for (const l of CALENDAR_LAYERS) next.delete(`p_${l}`);
         return next;
@@ -133,6 +135,7 @@ export function CalendarPage({ scope }: { scope: CalendarScope }) {
     );
   const step = (n: number) => (view === 'month' ? set({ month: monthAdd(month, n), day: null }, true) : set({ date: addDays(date, n * (view === 'week' ? 7 : 1)), day: null }, true));
   const switchView = (v: CalendarView) => {
+    if (v === view) return; // the view already shown: no new entry in the history
     // keep the place: the open day, else today when it is in the shown days, else the first day
     const at = day ?? (view !== 'month' ? date : today.slice(0, 7) === month ? today : `${month}-01`);
     set(

@@ -313,6 +313,7 @@ export const enStudio = {
   'fd.minRows': 'Minimum rows',
   'fd.maxRows': 'Maximum rows',
   'fd.staticOptions': 'Own options',
+  'fd.optionsSource': 'Where the options come from',
   'fd.masterOptions': 'From a master list',
   'fd.masterList': 'Master list',
   'fd.entity': 'Entity',
@@ -340,6 +341,7 @@ export const enStudio = {
   'fd.addRule': 'Add form rule',
   'fd.previewBroken': 'Fix the problems listed on the Fields tab to preview the form.',
   'fd.web': 'Web',
+  'fd.previewOn': 'Preview on',
   'fd.phone': 'Phone',
   'fd.previewCheck': 'Check answers',
   'fd.previewReset': 'Clear answers',
@@ -347,6 +349,7 @@ export const enStudio = {
 
   /* ---------- conditions editor ---------- */
   'cond.visual': 'Builder',
+  'cond.mode': 'How the condition is written',
   'cond.raw': 'JSON',
   'cond.rawOnly': 'This condition is edited as JSON (it does not fit the builder).',
   'cond.rawHint': 'JSONLogic, e.g. {"==": [{"var": "category"}, "VEHICLE"]}. Leave empty for “always”.',

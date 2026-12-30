@@ -314,7 +314,7 @@ export default function ReportBuilderPage() {
               options={sortOptions.map((c) => ({ value: c.key, label: c.label }))}
               aria-label="Sort column"
             />
-            <Segmented
+            <Segmented ariaLabel="Sort direction"
               size="sm"
               value={cfg.sort?.dir ?? 'desc'}
               onChange={(dir) => cfg.sort && patch({ sort: { ...cfg.sort, dir } })}

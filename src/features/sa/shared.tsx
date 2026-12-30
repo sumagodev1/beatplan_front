@@ -303,7 +303,7 @@ export function StartSupportDialog({ open, onClose, tenantId }: { open: boolean;
             <Input value={ticket} onChange={(e) => setTicket(e.target.value.toUpperCase())} placeholder="SUP-4521" className="font-mono" />
           </Field>
           <Field label="Duration">
-            <Segmented
+            <Segmented ariaLabel="Duration"
               value={minutes}
               onChange={setMinutes}
               options={[
@@ -437,7 +437,7 @@ export function ChangePlanDialog({ tenant, onClose }: { tenant: Tenant | null; o
             <Select value={pid ?? ''} onChange={(v) => setPlanId(v as PlanTier)} options={plans.filter((p) => p.isActive || p.id === tenant.planId).map((p) => ({ value: p.id, label: `${p.name} — ${fmtMoney(p.priceMonthly)}/user/month` }))} />
           </Field>
           <Field label="Billing cycle">
-            <Segmented
+            <Segmented ariaLabel="Billing cycle"
               value={cyc ?? 'MONTHLY'}
               onChange={(v) => setCycle(v)}
               options={[

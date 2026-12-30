@@ -25,4 +25,16 @@ describe('Segmented', () => {
     fireEvent.click(c!);
     expect(onChange).toHaveBeenCalledWith('c');
   });
+
+  it('Alt, Ctrl or Cmd with an arrow is left to the browser (Back / Forward)', () => {
+    render(<Segmented ariaLabel="Pick" options={options} value="a" onChange={vi.fn()} />);
+    const a = screen.getByRole('radio', { name: 'A' });
+    a.focus();
+    for (const mod of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      const notCancelled = fireEvent.keyDown(a, { key: 'ArrowRight', ...mod });
+      expect(notCancelled).toBe(true);
+      expect(document.activeElement).toBe(a);
+    }
+    expect(screen.getByRole('radiogroup', { name: 'Pick' })).toBeInTheDocument();
+  });
 });

@@ -253,6 +253,18 @@ describe('MapPage', () => {
     expect(screen.getByTestId('map-without-beats-why')).toHaveTextContent('you may not see');
   });
 
+  it('an address with a date and no view is the day; Today keeps the day view; the view shown again adds nothing', async () => {
+    calls.calendar.mockResolvedValue(calendarOf());
+    show(<CalendarPage scope="MINE" />, '/me/calendar?date=2027-01-06');
+    await screen.findByTestId('cal-day-panel');
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('view=day'));
+    const asked = calls.calendar.mock.calls.length;
+    fireEvent.click(within(screen.getByTestId('cal-view')).getByRole('radio', { name: 'Day' }));
+    expect(calls.calendar.mock.calls.length).toBe(asked);
+    expect(screen.getByTestId('where')).toHaveTextContent('view=day');
+  });
+
   it('"Show this area" belongs to its choice: another unit shows everything again', async () => {
     calls.map.mockResolvedValue(answer);
     show(<MapPage scope="ORG" />, '/org/map?date=2027-01-06');

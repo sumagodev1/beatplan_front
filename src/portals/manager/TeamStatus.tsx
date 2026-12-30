@@ -218,9 +218,9 @@ export default function TeamStatusPage() {
             title="Team"
             actions={
               <div className="flex flex-wrap items-center gap-2">
-                <Segmented size="sm" value={filter} onChange={setFilter} options={[{ key: 'all', label: 'All' }, { key: 'alerts', label: 'With alerts' }, { key: 'notin', label: 'Not checked in' }]} />
+                <Segmented ariaLabel="Show" size="sm" value={filter} onChange={setFilter} options={[{ key: 'all', label: 'All' }, { key: 'alerts', label: 'With alerts' }, { key: 'notin', label: 'Not checked in' }]} />
                 <SearchInput value={q} onChange={setQ} placeholder="Search team" className="w-44" />
-                <Segmented size="sm" value={view} onChange={setView} options={[{ key: 'table', label: 'Table', icon: List }, { key: 'cards', label: 'Cards', icon: LayoutGrid }]} />
+                <Segmented ariaLabel="View" size="sm" value={view} onChange={setView} options={[{ key: 'table', label: 'Table', icon: List }, { key: 'cards', label: 'Cards', icon: LayoutGrid }]} />
               </div>
             }
           >

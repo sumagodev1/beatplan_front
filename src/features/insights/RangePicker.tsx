@@ -17,7 +17,7 @@ export function RangePicker({ value, onChange, disabled, presets, className }: {
   const opts = presets ? OPTIONS.filter((o) => presets.includes(o.key)) : OPTIONS;
   return (
     <div className={cn('flex flex-wrap items-center gap-2', disabled && 'pointer-events-none opacity-50', className)} aria-disabled={disabled}>
-      <Segmented
+      <Segmented ariaLabel={t('insights.period.label')}
         size="sm"
         value={value.preset}
         onChange={(k) => (k === 'custom' ? onChange({ ...value, preset: 'custom' }) : onChange(rangeState(k as Exclude<RangePreset, 'custom'>)))}

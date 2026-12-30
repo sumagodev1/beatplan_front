@@ -87,8 +87,8 @@ export function Segmented<K extends string>({
   onChange: (k: K) => void;
   className?: string;
   size?: 'sm' | 'md';
-  /** The name of the group for a screen reader. */
-  ariaLabel?: string;
+  /** The name of the group for a screen reader (required: a radio group without a name is not announced). */
+  ariaLabel: string;
   testId?: string;
 }) {
   return (
@@ -100,7 +100,7 @@ export function Segmented<K extends string>({
         const stop = active || (i === 0 && !options.some((x) => x.key === value));
         const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
           const by = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-          if (!by) return;
+          if (!by || e.altKey || e.ctrlKey || e.metaKey) return; // Alt / Cmd + arrow: the browser's Back
           e.preventDefault();
           const n = (i + by + options.length) % options.length;
           (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus();

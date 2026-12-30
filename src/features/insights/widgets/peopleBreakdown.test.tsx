@@ -64,7 +64,7 @@ describe('PeopleBreakdown', () => {
     expect(screen.getByTestId('bd-total-completed_visits')).toHaveTextContent('11');
     expect(screen.getByTestId('bd-total-distance_travelled')).toHaveTextContent('Without people you can’t see here');
     expect(screen.getByTestId('bd-total-completed_visits')).not.toHaveTextContent('Without people');
-    expect(screen.getByTestId('bd-hidden')).toHaveTextContent('The total includes work of people you can’t see here, for example because they have moved to another team.');
+    expect(screen.getByTestId('bd-hidden')).toHaveTextContent('The team’s figure includes work of people you can’t see here, for example because they have moved to another team.');
   });
 
   it('days: an unknown day makes the total unknown ("—" with the reason, never 0); a day only hidden people moved: SCOPE', async () => {

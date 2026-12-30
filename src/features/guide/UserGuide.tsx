@@ -8,7 +8,7 @@ import { useMe, usePerms, useTenant, useTerm } from '@/hooks';
 import { useCanWritePlatform } from '@/features/platform/ui';
 import { Badge, IconButton, Popover } from '@/components/ui';
 import { guideAboutKey, guideTitleKey, type Guide, type GuidePortal } from './guides';
-import { guidesFor, loadDone, saveDone, screenOf } from './logic';
+import { guidesFor, loadDone, openDialog, saveDone, screenOf } from './logic';
 import { GuideRunner } from './GuideRunner';
 import { useGuide } from './store';
 
@@ -37,7 +37,8 @@ export function UserGuide({ portal }: { portal: GuidePortal }) {
   const end = (finished: boolean) => {
     if (finished && running) saveDone(tenantId, userId, running.id);
     stop();
-    anchor.current?.querySelector('button')?.focus();
+    // The form may still be open: the button in the top bar lies behind it.
+    (openDialog() ?? anchor.current?.querySelector('button'))?.focus({ preventScroll: true });
   };
   return (
     <span ref={anchor} className="inline-flex">

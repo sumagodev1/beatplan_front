@@ -36,13 +36,20 @@ export function movesOn(step: GuideStep, next: GuideStep | undefined, screen: st
   return next !== undefined && next.screen !== step.screen && next.screen === screen;
 }
 
+/** Back works unless the step before was on another screen that the guide cannot open (the form that made this record). */
+export function canGoBack(step: GuideStep, before: GuideStep | undefined): boolean {
+  return before !== undefined && (before.screen === step.screen || before.to !== undefined);
+}
+
 /**
  * Where a `follow` step goes when its part was shown and is gone (a form's own Next or Back, a row that opened): the
- * step whose part is on the screen now, neighbours first.
+ * step whose part is on the screen now, the next one first. Back only to another `follow` step: a list that is empty
+ * for a moment (a filter, a reload) must not send the guide back to the heading above it.
  */
 export function followTo(steps: readonly GuideStep[], index: number, visible: (step: GuideStep) => boolean): number | null {
   const others = steps.flatMap((s, i) => (s.follow ? [i] : []));
-  const to = [index + 1, index - 1, ...others].find((i) => i !== index && steps[i]?.targets.length > 0 && visible(steps[i]));
+  const before = others.filter((i) => i === index - 1);
+  const to = [index + 1, ...before, ...others].find((i) => i !== index && steps[i]?.targets.length > 0 && visible(steps[i]));
   return to ?? null;
 }
 
@@ -66,13 +73,17 @@ export function unionBox(boxes: readonly Box[]): Box | null {
   };
 }
 
+/** The dialog or drawer on top, if one is open. */
+export function openDialog(root: Document = document): HTMLElement | null {
+  return [...root.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].at(-1) ?? null;
+}
+
 /**
  * The elements to highlight. While a dialog or drawer is open only what is inside the top one counts: anything behind
  * it cannot be used.
  */
 export function findTargets(selectors: readonly string[], root: Document = document): HTMLElement[] {
-  const modals = [...root.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')];
-  const scope: ParentNode = modals.at(-1) ?? root;
+  const scope: ParentNode = openDialog(root) ?? root;
   return selectors.flatMap((s) => [...scope.querySelectorAll<HTMLElement>(s)].find((el) => el.getClientRects().length > 0) ?? []);
 }
 

@@ -169,7 +169,9 @@ test('beat: create, customers, order and assignment', async ({ page }) => {
   await atStep(page, 'save', id('reason-confirm'));
   await giveReason(page);
   await page.getByTestId('reason-confirm').click();
-  await atStep(page, 'customers', id('p7-beat-add'));
+  await atStep(page, 'customers', id('p7-beat-add-customers'));
+  // The beat is created: there is no way back to the form that made it.
+  await expect(page.getByTestId('guide-back')).toHaveCount(0);
   await next(page);
   await atStep(page, 'order', id('p7-beat-customers'));
   await next(page);
@@ -293,6 +295,13 @@ for (const f of FORMS) {
       if (i < f.steps.length - 1) await next(page);
     }
     expect(errors()).toEqual([]);
+    if (f.guide === 'plan') return; // its other steps need a saved plan
+    await next(page);
+    // Finished: the keyboard goes on in the form that is still open, else at the "?" button.
+    await expect(card(page)).toHaveCount(0);
+    const open = page.locator('[role="dialog"][aria-modal="true"]');
+    await expect(f.guide === 'daily' ? page.getByTestId('guide-button') : open).toBeFocused();
+    expect(errors()).toEqual([]);
   });
 }
 
@@ -368,6 +377,22 @@ test('manager task, then the same task as the person who got it', async ({ page 
   await atStep(page, 'act', '[data-testid^="p9-task-act-"]');
   await next(page);
   await atStep(page, 'comment', '#p9-task-comment');
+
+  // Once more, opening the task two frames after the list is there: the guide must not miss that it was shown.
+  await page.goto('/me');
+  await expectScreenReady(page);
+  await page.evaluate(() => {
+    const look = () => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="p9-task-open"]')).find((el) => el.textContent?.includes('Guide task'));
+      if (!row) return void requestAnimationFrame(look);
+      requestAnimationFrame(() => requestAnimationFrame(() => row.click()));
+    };
+    look();
+  });
+  await page.getByTestId('guide-button').click();
+  await page.getByTestId('guide-start-myTask').click();
+  await expect(page.getByTestId('p9-task-detail')).toBeVisible();
+  await atStep(page, 'look');
 });
 
 test('employee leave: apply and follow the request', async ({ page }, info) => {

@@ -107,7 +107,7 @@ The "?" button in the top bar lists clickable guides for the open portal (Super 
 - **Code**: `src/features/guide/`. Guides are data in `guides.ts`; texts are in `src/i18n/en.guide.ts` and use the organization's own terms.
 - **Who sees what**: a guide is offered when its first screen is in the side menu and the person has the guide's permission. Read-only platform roles get none.
 - **"Done"** is remembered in this browser only.
-- **Every new screen or changed flow brings its guide along**, in the same change: add or change the guide, its texts and its walk in `e2e/user-guide.spec.ts`. `guide.test.ts` fails when a guide points at a part that is no longer in the code, so a renamed `data-testid` must be renamed in the guide too.
+- **Every new screen or changed flow brings its guide along**, in the same change: add or change the guide, its texts and its walk in `e2e/user-guide.spec.ts`. `guide.test.ts` looks for every part in the files of its own screen (`SCREEN_FILES`) and fails when it is gone or there twice, so a renamed `data-testid` must be renamed in the guide too. It also refuses a fixed word for something an organization can rename: write `{task}`, not "task".
 
 ## Web changes for the phone app (Phase 10)
 

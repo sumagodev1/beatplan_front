@@ -4,8 +4,9 @@ import { en, type MessageKey } from '@/i18n/en';
 import { enGuide } from '@/i18n/en.guide';
 import { t } from '@/i18n';
 import { filterNav, PORTAL_NAV } from '@/app/nav';
+import { DEFAULT_TERMINOLOGY } from '@/lib/terminology';
 import { GUIDES, guideAboutKey, guideTitleKey, stepBodyKey, stepTitleKey, type GuidePortal } from './guides';
-import { boxOf, findTargets, followTo, GUIDE_ROUTES, guidesFor, isAt, loadDone, movesOn, placeCard, saveDone, screenOf, unionBox } from './logic';
+import { boxOf, canGoBack, findTargets, followTo, GUIDE_ROUTES, guidesFor, isAt, loadDone, movesOn, openDialog, placeCard, saveDone, screenOf, unionBox } from './logic';
 
 const portals = Object.keys(GUIDES) as GuidePortal[];
 const guides = portals.flatMap((portal) => GUIDES[portal].map((guide) => ({ portal, guide })));
@@ -13,6 +14,66 @@ const steps = guides.flatMap(({ portal, guide }) => guide.steps.map((step) => ({
 const all = () => true;
 const menuOf = (portal: GuidePortal, has: (p: string) => boolean = all, moduleOn: (m: string) => boolean = all) => new Set(filterNav(PORTAL_NAV[portal], has, moduleOn).flatMap((g) => g.items.map((i) => i.to)));
 const offered = (portal: GuidePortal, has: (p: string) => boolean = all, moduleOn: (m: string) => boolean = all) => guidesFor(portal, has, menuOf(portal, has, moduleOn)).map((g) => g.id);
+
+const files = import.meta.glob(['/src/**/*.tsx', '!/src/**/*.test.tsx', '!/src/features/guide/**'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const source = (name: string): string => {
+  const code = files[`/src/${name}.tsx`];
+  if (code === undefined) throw new Error(`No file src/${name}.tsx`);
+  return code;
+};
+/** Where the parts of a screen are written. A marker with the same name elsewhere does not help the guide. */
+const SCREEN_FILES: Record<string, string[]> = {
+  tenants: ['portals/sa/Tenants'],
+  'tenants/new': ['portals/sa/TenantWizard'],
+  'tenants/:tenantId': [],
+  plans: ['portals/sa/Plans'],
+  users: ['portals/sa/Users'],
+  banners: ['portals/sa/Banners'],
+  settings: ['portals/org/Settings', 'features/orgcore/SettingsTabs'],
+  employees: ['features/orgcore/Employees'],
+  'employees/:employeeId': [],
+  roles: ['portals/org/Roles'],
+  'roles/:roleId': ['portals/org/RoleEditor'],
+  customers: ['features/orgcore/Customers'],
+  'customers/:customerId': [],
+  beats: ['features/orgcore/Beats'],
+  'beats/:beatId': ['features/orgcore/Beats'],
+  'beat-plans': ['features/planning/Plans'],
+  'beat-plans/:planId': ['features/planning/PlanBuilder', 'features/planning/MonthlyCommitments'],
+  'plan-builder': ['features/planning/Plans'],
+  'plan-builder/:planId': ['features/planning/PlanBuilder', 'features/planning/MonthlyCommitments'],
+  'beat-plan': ['features/planning/Plans'],
+  'beat-plan/:planId': ['features/planning/PlanBuilder', 'features/planning/MonthlyCommitments'],
+  approvals: ['features/approvals/Inbox'],
+  'daily-plans': ['features/planning/DailyPublish'],
+  exceptions: ['features/planning/Exceptions'],
+  tasks: ['features/fieldwork/Tasks'],
+  attendance: ['features/fieldwork/Attendance'],
+  leave: ['features/fieldwork/Leave'],
+  expenses: ['features/fieldwork/Expenses'],
+};
+const SCREEN_CODE = Object.fromEntries(Object.entries(SCREEN_FILES).map(([screen, names]) => [screen, names.map(source).join('\n')]));
+
+/** In how many places of the code the part of a step is written. */
+function places(selector: string, code: string): number {
+  const count = (text: string, inside = code) => inside.split(text).length - 1;
+  const prefix = /^\[data-testid\^="(.+)"\]$/.exec(selector)?.[1];
+  if (prefix) return count(`data-testid={\`${prefix}\${`);
+  const form = /^\[data-testid="wizard-card"\]\[data-step="(.+)"\]$/.exec(selector)?.[1];
+  if (form) return count('data-testid="wizard-card" data-step={current}') && count(`{current === '${form}' && (`);
+  const tab = /\[data-tab="(.+)"\]$/.exec(selector)?.[1];
+  // The approval inbox makes its tabs from a list of boxes.
+  if (tab) return count('<Tabs') && count(`key: '${tab}'`) + count(`InboxBox[] = canView ? ['${tab}'`);
+  if (selector.startsWith('#')) return count(` id="${selector.slice(1)}"`);
+  const id = /^\[data-testid="(.+)"\]$/.exec(selector)![1];
+  // The form that asks for a reason is shared; a screen may open several, one at a time.
+  if (id === 'reason-confirm') return count('<ReasonDialog') && count('data-testid="reason-confirm"', source('features/platform/ui'));
+  // Ids built from a part: `p7-localisation-save`, `p7-idgen-employeeId`.
+  if (id === 'p7-localisation-save') return count('data-testid={`${testId}-save`}') && count('testId="p7-localisation"');
+  const kind = /^p7-idgen-(\w+)$/.exec(id)?.[1];
+  if (kind) return count('data-testid={`p7-idgen-${kind}`}') && count(`<IdPatternSection kind="${kind}"`);
+  return count(`data-testid="${id}"`) + count(`testId="${id}"`);
+}
 
 describe('guide definitions', () => {
   it('has a text for every guide and step, and no text without a step', () => {
@@ -53,26 +114,28 @@ describe('guide definitions', () => {
     for (const { step } of steps.filter((s) => s.step.press)) expect(step.targets.join()).not.toMatch(/save|confirm|submit|create|delete|approve/i);
   });
 
-  it('points only at elements that are still in the code of the screens', () => {
-    const files = import.meta.glob(['/src/**/*.tsx', '!/src/**/*.test.tsx', '!/src/features/guide/**'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
-    const code = Object.values(files).join('\n');
-    const inCode = (selector: string): boolean => {
-      const prefix = /^\[data-testid\^="(.+)"\]$/.exec(selector)?.[1];
-      if (prefix) return code.includes(`data-testid={\`${prefix}\${`);
-      const form = /^\[data-testid="wizard-card"\]\[data-step="(.+)"\]$/.exec(selector)?.[1];
-      if (form) return code.includes('data-testid="wizard-card" data-step={current}') && code.includes(`current === '${form}'`);
-      const tab = /\[data-tab="(.+)"\]$/.exec(selector)?.[1];
-      if (tab) return code.includes(`key: '${tab}'`);
-      if (selector.startsWith('#')) return code.includes(`id="${selector.slice(1)}"`);
-      const id = /^\[data-testid="(.+)"\]$/.exec(selector)![1];
-      if (code.includes(`"${id}"`)) return true;
-      // Ids built from a part: `p7-localisation-save`, `p7-idgen-employeeId`.
-      if (id.endsWith('-save') && code.includes('data-testid={`${testId}-save`}')) return code.includes(`testId="${id.slice(0, -5)}"`);
-      const kind = /^p7-idgen-(\w+)$/.exec(id)?.[1];
-      return Boolean(kind) && code.includes('data-testid={`p7-idgen-${kind}`}') && code.includes(`kind="${kind}"`);
+  it('uses the word of the organization for everything it can rename', () => {
+    // Here "order" is a sequence and "visit" is what a person does, not the renamed things.
+    const plain: Record<string, string> = {
+      'guide.beat.about': 'order',
+      'guide.beat.order.title': 'order',
+      'guide.beat.assignTab.body': 'order',
+      'guide.customer.about': 'visit',
+      'guide.customer.frequency.title': 'visit',
+      'guide.myPlan.about': 'visit',
     };
-    const gone = steps.flatMap(({ name, step }) => step.targets.filter((s) => !inCode(s)).map((s) => `${name} → ${s}`));
-    expect(gone).toEqual([]);
+    const words = new RegExp(`\\b(?:${Object.values(DEFAULT_TERMINOLOGY).join('|')})\\b`, 'gi');
+    const fixed = Object.entries(enGuide).flatMap(([key, text]) => (text.replace(/\{\w+\}/g, '').match(words) ?? []).filter((w) => w !== plain[key]).map((w) => `${key}: ${w}`));
+    expect(fixed).toEqual([]);
+  });
+
+  it.each(steps)('$name: its parts are in the code of its own screen, each once', ({ step }) => {
+    expect(SCREEN_CODE[step.screen], `add the files of "${step.screen}" to SCREEN_FILES`).toBeDefined();
+    expect(step.targets.filter((s) => places(s, SCREEN_CODE[step.screen]) !== 1)).toEqual([]);
+  });
+
+  it('can point at a tab', () => {
+    expect(source('components/ui/Tabs')).toContain('data-tab={it.key}');
   });
 });
 
@@ -139,6 +202,30 @@ describe('where a step belongs', () => {
     expect(to('modules', 'subscription')).toBe(at('subscription'));
     expect(to('review', 'company')).toBe(at('company'));
     expect(to('review', null)).toBeNull();
+  });
+
+  it('stays on a list that is empty for a moment', () => {
+    const lists = guides.flatMap(({ guide }) => guide.steps.flatMap((s, i) => (s.key === 'pick' && s.follow ? [{ guide, i }] : [])));
+    expect(lists.length).toBeGreaterThan(2);
+    for (const { guide, i } of lists) {
+      expect(followTo(guide.steps, i, (s) => s === guide.steps[i - 1])).toBeNull();
+      expect(followTo(guide.steps, i, (s) => s === guide.steps[i + 1])).toBe(i + 1);
+    }
+  });
+
+  it('has no way back to the form that made the record', () => {
+    const at = (guide: string, key: string) => {
+      const list = guides.find((g) => g.guide.id === guide)!.guide.steps;
+      const i = list.findIndex((s) => s.key === key);
+      return canGoBack(list[i], list[i - 1]);
+    };
+    expect(at('beat', 'open')).toBe(false);
+    expect(at('beat', 'basics')).toBe(true);
+    expect(at('beat', 'customers')).toBe(false);
+    expect(at('beat', 'order')).toBe(true);
+    expect(at('plan', 'days')).toBe(false);
+    expect(at('tenant', 'company')).toBe(true);
+    expect(at('tenant', 'done')).toBe(false);
   });
 });
 
@@ -211,6 +298,7 @@ describe('highlight and card', () => {
     it('ignores what an open dialog covers', () => {
       document.body.innerHTML = '<i class="a"></i><div role="dialog" aria-modal="true"><i class="b" id="y"></i></div>';
       expect(findTargets(['.a', '.b']).map((e) => e.id)).toEqual(['y']);
+      expect(openDialog()?.contains(document.getElementById('y'))).toBe(true);
     });
   });
 });

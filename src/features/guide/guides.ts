@@ -132,7 +132,7 @@ const ORG_GUIDES: readonly Guide[] = [
       { key: 'basics', screen: 'beats', targets: [id('p7-beat-name'), id('p7-beat-frequency')] },
       { key: 'days', screen: 'beats', targets: [id('p7-beat-form-node'), id('p7-beat-days')] },
       { key: 'save', screen: 'beats', targets: [id('reason-confirm')], labels: { save: 'p7.save' } },
-      { key: 'customers', screen: 'beats/:beatId', targets: [id('p7-beat-add')] },
+      { key: 'customers', screen: 'beats/:beatId', targets: [id('p7-beat-add-customers')] },
       { key: 'order', screen: 'beats/:beatId', targets: [id('p7-beat-customers')], labels: { save: 'p7.beat.saveSequence' } },
       { key: 'assignTab', screen: 'beats/:beatId', targets: [tab('assignments')], press: true, perm: PERMS7.beatAssign, labels: { tab: 'p7.beat.assignments' } },
       { key: 'assign', screen: 'beats/:beatId', targets: [id('p7-beat-assign-form')], perm: PERMS7.beatAssign, labels: { assign: 'p7.beat.assign' } },
@@ -285,7 +285,7 @@ const EMPLOYEE_GUIDES: readonly Guide[] = [
     icon: CalendarOff,
     perm: PERMS9.leaveRequest,
     steps: [
-      { key: 'balance', screen: 'leave', to: '/me/leave', targets: [id('p9-leave-balances')] },
+      { key: 'balance', screen: 'leave', to: '/me/leave', targets: [id('p9-my-leave-balances')] },
       { key: 'open', screen: 'leave', targets: [id('p9-leave-apply')], press: true, labels: { add: 'p9.leave.apply' } },
       { key: 'days', screen: 'leave', targets: [id('p9-leave-type'), '#p9-leave-from', '#p9-leave-to'] },
       { key: 'reason', screen: 'leave', targets: [id('p9-leave-reason')] },

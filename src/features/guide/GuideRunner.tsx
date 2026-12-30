@@ -9,7 +9,7 @@ import { X } from 'lucide-react';
 import { t, type Vars } from '@/i18n';
 import { Button } from '@/components/ui';
 import { guideTitleKey, stepBodyKey, stepTitleKey, type Guide, type GuidePortal } from './guides';
-import { boxOf, findTargets, followTo, isAt, movesOn, placeCard, screenOf, unionBox, usableControls, type Box } from './logic';
+import { boxOf, canGoBack, findTargets, followTo, isAt, movesOn, placeCard, screenOf, unionBox, usableControls, type Box } from './logic';
 import { useGuide } from './store';
 
 /** How long a part may take to appear before the card says that it is not there. */
@@ -77,15 +77,24 @@ export function GuideRunner({ portal, guide, onEnd }: { portal: GuidePortal; gui
   // A form with steps of its own, or a list row that opens: the guide goes where the page goes.
   useEffect(() => {
     if (!step.follow) return;
-    let shown = findTargets(step.targets).length > 0;
+    let shown = false;
+    let frame = 0;
+    // Looked for on every frame until it is there: a row may be opened the moment its list appears.
+    const look = () => {
+      shown = findTargets(step.targets).length > 0;
+      if (!shown) frame = requestAnimationFrame(look);
+    };
+    look();
     const timer = setInterval(() => {
-      if (findTargets(step.targets).length) shown = true;
-      else if (shown) {
+      if (shown && !findTargets(step.targets).length) {
         const to = followTo(guide.steps, index, (s) => findTargets(s.targets).length > 0);
         if (to !== null) go(to);
       }
     }, 150);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      cancelAnimationFrame(frame);
+    };
   }, [step, guide.steps, index, go]);
 
   // The highlighted button was pressed. The page's own handler runs first, then the guide goes on.
@@ -200,7 +209,7 @@ export function GuideRunner({ portal, guide, onEnd }: { portal: GuidePortal; gui
           <span className="mr-auto text-xs text-ink-3 tabular" data-testid="guide-progress">
             {t('guide.card.progress', { n: index + 1, total: guide.steps.length })}
           </span>
-          {index > 0 && !inForm(index - 1) && (
+          {canGoBack(step, guide.steps[index - 1]) && !inForm(index - 1) && (
             <Button size="sm" variant="ghost" onClick={() => go(index - 1)} data-testid="guide-back">
               {t('guide.card.back')}
             </Button>

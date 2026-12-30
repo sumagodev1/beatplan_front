@@ -257,7 +257,7 @@ export default function ExceptionsPage() {
           ) : list.data.rows.length === 0 ? (
             <EmptyState icon={ListChecks} title={t('p8.exc.empty')} description={t('p8.exc.emptyHint')} />
           ) : (
-            <>
+            <div data-testid="p8-exc-list">
               <DataTable
                 rows={list.data.rows}
                 columns={cols}
@@ -271,7 +271,7 @@ export default function ExceptionsPage() {
                 rowLabel={(r) => t('p8.exc.open', { name: r.customerName ?? '—', date: fmt.date(r.date) })}
               />
               <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
-            </>
+            </div>
           )}
           {openId && <ExceptionDrawer id={openId} onClose={() => setOpenId(null)} onChanged={reloadAll} />}
           {bulk && <ActionDialog rows={selRows} action={bulk} onClose={() => setBulk(null)} onDone={reloadAll} />}

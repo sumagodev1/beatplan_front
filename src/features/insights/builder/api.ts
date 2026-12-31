@@ -8,6 +8,7 @@
  */
 import type { HttpClient } from '@/api';
 import { tenantAuth } from '@/auth';
+import { RUN_TIMEOUT_MS } from '../reports/api';
 import {
   datasetListSchema,
   datasetSchema,
@@ -40,7 +41,7 @@ export function builderApiFor(client: () => HttpClient) {
     /** At most 50 values of a field, only of rows I may see. */
     values: async (dataset: string, field: string, q?: string): Promise<BuilderValue[]> =>
       (await client().get(`/reports/datasets/${enc(dataset)}/values`, { schema: valuesSchema, query: { field, q: q || undefined } })).data.values,
-    query: async (body: BuilderQueryRequest, signal?: AbortSignal): Promise<QueryResult> => (await client().post('/reports/query', body, { schema: queryResultSchema, signal })).data,
+    query: async (body: BuilderQueryRequest, signal?: AbortSignal): Promise<QueryResult> => (await client().post('/reports/query', body, { schema: queryResultSchema, signal, timeoutMs: RUN_TIMEOUT_MS })).data,
 
     /** My views, the system views and those shared with me, of what I may open now (without their queries). */
     views: async (): Promise<SavedView[]> => (await client().get('/reports/views', { schema: savedViewListSchema })).data.views,
@@ -52,7 +53,7 @@ export function builderApiFor(client: () => HttpClient) {
       await client().delete(`/reports/views/${enc(id)}`, { schema: savedViewDeletedSchema });
     },
     runView: async (id: string, page: number, pageSize: 25 | 50 | 100): Promise<SavedViewResult> =>
-      (await client().post(`/reports/views/${enc(id)}/run`, { page, pageSize }, { schema: savedViewResultSchema })).data,
+      (await client().post(`/reports/views/${enc(id)}/run`, { page, pageSize }, { schema: savedViewResultSchema, timeoutMs: RUN_TIMEOUT_MS })).data,
     /** `dropped`: the filters whose values were withheld from me and are not in the copy. */
     copyView: async (id: string, operationId: string, name?: string): Promise<SavedViewCopied> =>
       (await client().post(`/reports/views/${enc(id)}/copy`, name ? { name } : {}, { schema: savedViewCopiedSchema, idempotencyKey: operationId })).data,

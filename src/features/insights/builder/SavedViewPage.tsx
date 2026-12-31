@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { EyeOff, FileDown, FileQuestion, Pencil, Table2 } from 'lucide-react';
 import { ApiError } from '@/api';
-import { useAsync } from '@/auth/hooks';
+import { useAsyncFor } from '@/auth/hooks';
 import { usePerms } from '@/hooks';
 import { t } from '@/i18n';
 import { Button, EmptyState, PageHeader } from '@/components/ui';
@@ -37,7 +37,7 @@ export interface SavedViewPageProps {
 }
 
 export function SavedViewPage({ id, base, builder, exportsPath, api = builderApi }: SavedViewPageProps) {
-  const view = useAsync(() => api.view(id), [id]);
+  const view = useAsyncFor(id, () => api.view(id));
   const [changed, setChanged] = useState<SavedView | null>(null);
   const v = changed?.id === id ? { ...changed, query: view.data?.query, withheld: view.data?.withheld ?? false } : view.data;
   const back = { label: t('insights.reports.title'), to: base };

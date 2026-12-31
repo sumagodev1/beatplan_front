@@ -10,12 +10,14 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Bell, BellOff, CheckCheck, FileText, Inbox, Radio, ScrollText, Settings2, SlidersHorizontal } from 'lucide-react';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
+import { usePerms } from '@/hooks';
 import { useSession } from '@/store/session';
 import { ApiError } from '@/api';
 import { Badge, Button, Card, Checkbox, DataTable, Drawer, EmptyState, Field, FilterBar, Input, PageHeader, SavingFieldset, Select, Switch, Tabs, Textarea, type Column } from '@/components/ui';
 import { ActionError, LoadingState, Pager, useDebounced, usePaged } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
 import { labelOf } from '@/features/studio/hooks';
+import { PERMS8 } from '@/features/planning/perms';
 import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { confirm, toast } from '@/store/toast';
@@ -191,6 +193,8 @@ export function linkTarget(n: Pick<NotificationItem, 'link'> & { templateKey?: s
 export function NotificationInbox({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
   const fmt = useFieldFormat();
   const paths = useP9Paths();
+  // a target shortfall also reaches people whose role has no targets screen (the demo's Field Employee): text without a link
+  const seesTargets = usePerms().any(...PERMS8.targetView);
   const [status, setStatus] = useState<NotificationStatus>('all');
   const [rows, setRows] = useState<NotificationItem[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -260,7 +264,7 @@ export function NotificationInbox({ compact = false, onNavigate }: { compact?: b
       ) : (
         <ul className="divide-y divide-line rounded-xl border border-line bg-surface" aria-label={t('p9.notif.list')}>
           {rows.map((n) => {
-            const to = linkTarget(n, paths);
+            const to = n.link?.route === 'targets' && !seesTargets ? null : linkTarget(n, paths);
             const { title: nTitle, body: nBody } = notificationText(n);
             const title = (
               <span className="flex flex-wrap items-center gap-1.5">

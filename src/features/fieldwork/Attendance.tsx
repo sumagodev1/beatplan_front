@@ -229,7 +229,7 @@ function MyTotals({ totals }: { totals: Parameters<typeof attendanceTotalsView>[
           value={
             <>
               {fmt.num(v.absentDays)}
-              {v.absentDays !== v.absent && (
+              {v.absentHalves && (
                 <span className="mt-0.5 block text-xs font-normal text-ink-2" data-testid="p9-my-att-absent-half">
                   {t('p11.att.halfCountsHalf')}
                 </span>
@@ -262,7 +262,7 @@ function MyTotals({ totals }: { totals: Parameters<typeof attendanceTotalsView>[
         </p>
       ) : (
         <p className="mt-1.5 text-xs text-ink-2" data-testid="p9-my-att-sum">
-          {t('p10.att.sumLine', { worked: fmt.num(v.worked), absent: fmt.num(v.absent), leave: fmt.num(v.leave), off: fmt.num(v.off), days: fmt.num(v.days) })}
+          {t('p10.att.sumLine', { worked: fmt.num(v.worked), absent: fmt.num(v.sum.absent), leave: fmt.num(v.sum.leave), off: fmt.num(v.off), days: fmt.num(v.days) })}
         </p>
       )}
       <p className="mt-0.5 text-xs text-ink-2" data-testid="p9-my-att-details">
@@ -507,7 +507,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                           absent: (
                             <>
                               {fmt.num(v.absentDays)}
-                              {v.absentDays !== v.absent && (
+                              {v.absentHalves && (
                                 <span className="block text-[0.6875rem] font-normal whitespace-nowrap text-ink-2" data-testid="p9-reg-absent-half">
                                   {t('p11.att.halfCountsHalf')}
                                 </span>

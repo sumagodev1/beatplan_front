@@ -191,7 +191,7 @@ export const enP10 = {
   'p10.att.colLong.halfDayLeave': 'Of these days: worked with a half-day leave',
   'p10.att.colLong.workedOnOffDay': 'Of these days: worked on a leave day, weekly off or holiday',
   'p10.att.colLong.hours': 'Hours worked',
-  'p10.att.sumRule': 'Each day with a status counts once: Worked + Absent + Leave + Off = Days. Leave shows the leave taken in days, so a half-day leave without work is ½ there ("incl. 1 half day") and one day in Days. Late, ½ leave and Off worked describe some of those days and are not added.',
+  'p10.att.sumRule': 'Each day with a status counts once: Worked + Absent + Leave + Off = Days. Absent and Leave are shown in days: a half-day leave without work is ½ in Leave ("incl. 1 half day") and ½ in Absent, because the other half was not worked. Late, ½ leave and Off worked describe some of those days and are not added.',
   'p10.att.alsoStatus': 'also {statuses}',
   'p10.att.legendAlso': 'Small second code under the first: the day also has that status (for example worked on a leave day)',
   'p10.att.sumLine': '{worked} worked + {absent} absent + {leave} days on leave + {off} off = {days} days with a status',

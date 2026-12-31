@@ -48,6 +48,19 @@ describe('attendanceTotalsView', () => {
     const old = attendanceTotalsView(registerRowSchema.parse({ userId: 'u', userName: 'A', employeeCode: null, nodeName: null, days: [], totals: MIXED_WEEK }).totals);
     expect([old.leave, old.leaveDays, old.halfDayLeaveNotWorked]).toEqual([1, 1, 0]);
   });
+  it('half days of absence: the sum in words is in days like the tiles; the hint stays when halves add up to a whole day', () => {
+    // one half-day leave without work: ½ leave + ½ absent, one day
+    const one = attendanceTotalsView({ ...MIXED_WEEK, absent: 1, absentDays: 1.5, leave: 1, leaveDays: 0.5, halfDayLeaveNotWorked: 1 });
+    expect([one.sum, one.absentHalves]).toEqual([{ absent: 1.5, leave: 0.5 }, true]);
+    expect(one.worked + one.sum.absent + one.sum.leave + one.off).toBe(one.days);
+    // a worked half day closed absent (½ absent) and one not worked (½ absent): absent 1 = absentDays 1, halves all the same
+    const even = attendanceTotalsView({ ...MIXED_WEEK, absent: 1, absentDays: 1, leave: 1, leaveDays: 1, halfDayLeaveNotWorked: 1 });
+    expect([even.absentDays === even.absent, even.absentHalves]).toEqual([true, true]);
+    // no halves; and a server that does not send the days: the counts, no hint
+    expect(attendanceTotalsView({ ...MIXED_WEEK, absentDays: 1, leaveDays: 1, halfDayLeaveNotWorked: 0 }).absentHalves).toBe(false);
+    const before = attendanceTotalsView({ ...MIXED_WEEK, leaveDays: 0.5, halfDayLeaveNotWorked: 1 });
+    expect([before.sum, before.absentHalves]).toEqual([{ absent: 1, leave: 1 }, false]);
+  });
   it('other status codes: the primary once, duplicates dropped, server order kept', () => {
     expect(otherStatusCodes('PRESENT', ['PRESENT', 'LEAVE'])).toEqual(['LEAVE']);
     expect(otherStatusCodes('ABSENT', ['ABSENT', 'LATE', 'LATE'])).toEqual(['LATE']);

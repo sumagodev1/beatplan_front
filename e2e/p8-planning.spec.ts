@@ -249,6 +249,23 @@ test('absence replanning: the wizard shows affected visits, team room and sugges
   await clean(page);
 });
 
+test('week closure: somebody else is closing the week right now: said in words, and trying again closes it', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/week-closure');
+  await expectScreenReady(page);
+  await expect(page.getByTestId('p8-close-table')).toBeVisible();
+  const close = page.getByTestId('p8-close-week');
+  await expect(close).toBeEnabled();
+  await page.evaluate(() => (window as unknown as { __bp: { weekBeingClosed(): void } }).__bp.weekBeingClosed());
+  await close.click();
+  await page.getByTestId('action-confirm').click();
+  await expect(page.getByRole('dialog')).toContainText('Somebody is closing this week right now. Look again in a moment.');
+  await expect(page.getByTestId('p8-close-frozen')).toHaveCount(0);
+  await clean(page);
+  await page.getByTestId('action-confirm').click();
+  await expect(page.getByTestId('p8-close-frozen')).toBeVisible();
+});
+
 test('week closure: live summary of the last week, close with the impact listed, then frozen and in the closed list', async ({ page }) => {
   await actAs(page, 'ORG');
   await page.goto('/org/week-closure');

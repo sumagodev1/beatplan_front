@@ -478,6 +478,11 @@ export function mockSetMoveApprovalRule(tenantId: string, on: boolean) {
   tenantState(tenantId).moveApprovalRule = on;
   save();
 }
+/** E2E hook (dev only, __bp.weekBeingClosed): the next closing meets another one of the same week that is still running. */
+let weekBeingClosed = false;
+export function mockWeekBeingClosed() {
+  weekBeingClosed = true;
+}
 export function mockSetOwnDayRule(tenantId: string, on: boolean) {
   tenantState(tenantId).ownDayRule = on;
   save();
@@ -4741,6 +4746,11 @@ export function installPlanningMock(server: MockServer, auth: PlanningMockAuth, 
       if (per.endDate > today()) throw invalid('date', 'The week has not ended', 'NOT_ENDED');
       const done = c.t.closures.find((x) => x.periodId === per.id);
       if (done) throw err('CONFLICT', 'This week is already closed', 409, { reason: 'ALREADY_CLOSED', closureId: done.id });
+      // the server's words and details (week-closure.service.ts, c884a66): another request holds the lock of this week
+      if (weekBeingClosed) {
+        weekBeingClosed = false;
+        throw err('CONFLICT', 'The week is being closed', 409, { reason: 'IN_PROGRESS' });
+      }
       const started = nowFn().getTime();
       const at = nowIso();
       const owners = weekOwners(c, per);

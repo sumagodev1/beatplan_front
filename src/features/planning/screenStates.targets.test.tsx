@@ -121,7 +121,7 @@ describe('My targets', () => {
     grant('target.record.view');
     show();
     expect(await screen.findByText(t('p8.targets.noAchievement'))).toBeInTheDocument();
-    expect(screen.queryByTestId('p8-my-targets')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
   it('error with retry', async () => {

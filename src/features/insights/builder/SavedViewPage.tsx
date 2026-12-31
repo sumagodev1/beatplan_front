@@ -71,7 +71,9 @@ function Shown({ v, base, builder, exportsPath, api, back, onView, onStale }: { 
   const navigate = useNavigate();
   const [at, setAt] = useState<{ page: number; pageSize: 25 | 50 | 100 }>({ page: 1, pageSize: 50 });
   const [file, setFile] = useState(false);
-  const res = useAnswer(() => api.runView(v.id, at.page, at.pageSize), JSON.stringify([v.id, at]));
+  // another question from somebody else (found out by a 409): the rows on screen are outdated at once, from page 1 again
+  const [round, setRound] = useState(0);
+  const res = useAnswer(() => api.runView(v.id, at.page, at.pageSize), JSON.stringify([v.id, at, round]));
   const a = res.data?.builder ?? null;
   const restricted = Boolean(res.data?.restricted);
   const mayBuild = builder && perms.has('report.builder.use') && v.source === 'BUILDER';
@@ -96,7 +98,11 @@ function Shown({ v, base, builder, exportsPath, api, back, onView, onStale }: { 
             <ViewActions
               view={v}
               api={api}
-              onStale={onStale}
+              onStale={() => {
+                onStale();
+                setRound((n) => n + 1);
+                setAt((x) => ({ ...x, page: 1 }));
+              }}
               onView={(x) => {
                 if (x.id === v.id) onView(x);
                 else void navigate(`${base}/saved/${encodeURIComponent(x.id)}`);

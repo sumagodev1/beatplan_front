@@ -3335,7 +3335,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   const visitRow = (c: Caller, v: MVisit) => {
     const cu = customerOf(c.tenantId, v.customerId);
     const st = VISIT_STATES[v.status] ?? { labels: { en: v.status }, category: 'OPEN' };
-    const item = v.planItemId ? planCarries(c.tenantId).items?.find((i) => i.id === v.planItemId) : undefined;
+    const plan = planCarries(c.tenantId);
+    const item = v.planItemId ? plan.items?.find((i) => i.id === v.planItemId) : undefined;
     return {
       id: v.id,
       date: v.date,
@@ -3350,6 +3351,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       statusLabels: st.labels,
       statusCategory: st.category,
       source: v.source,
+      // P11-K75: the visit's plan item was moved to another day — listed, not counted
+      moved: Boolean(v.planItemId && plan.carries?.some((r) => r.itemId === v.planItemId)),
       checkInAt: v.checkInAt,
       checkOutAt: v.checkOutAt,
       completedAt: v.status === 'COMPLETED' ? v.checkOutAt : null,
@@ -3428,7 +3431,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       inProgress: n((v) => v.status === 'IN_PROGRESS'),
       missed: n((v) => v.status === 'MISSED'),
       pending: n((v) => v.status === 'OPEN'),
-      unplanned: n((v) => v.source === 'UNPLANNED'),
+      // P11-K75: a rejected unplanned visit is in no other count
+      unplanned: n((v) => v.source === 'UNPLANNED' && !v.flags.includes('UNPLANNED_REJECTED')),
+      rejected: n((v) => v.source === 'UNPLANNED' && v.flags.includes('UNPLANNED_REJECTED')),
       productive: n((v) => v.productive === true),
       outOfRadius: n((v) => v.flags.includes('OUT_OF_RADIUS')),
       evidenceMissing: n((v) => v.flags.includes('EVIDENCE_MISSING') || v.flags.includes('EVIDENCE_PENDING_UPLOAD')),

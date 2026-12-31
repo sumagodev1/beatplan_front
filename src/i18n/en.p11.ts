@@ -3,6 +3,10 @@
  * 1900–2199 date range, the half-day choices of a leave request as the server reads them.
  */
 export const enP11 = {
+  // P11-K75 (B5): visits moved to another day and rejected unplanned visits
+  'p11.vis.moved': 'Moved to another day',
+  'p11.vis.rejected': 'and {n} rejected, not counted',
+  'p11.vis.rejected.one': 'and {n} rejected, not counted',
   // §13.B0 attendance totals: `leaveDays` with `halfDayLeaveNotWorked` as a hint
   'p11.att.inclHalfDays': 'incl. {n} half days',
   'p11.att.inclHalfDays.one': 'incl. {n} half day',

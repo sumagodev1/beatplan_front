@@ -269,6 +269,8 @@ export const attendanceRecordSchema = z
     checkOutAccuracyM: opt(n),
     checkInGeofence: opt(geofenceCheckSchema),
     checkOutGeofence: opt(geofenceCheckSchema),
+    /** B6d: the places of this day were left out, because I may not see where this person was. */
+    positionsHidden: z.literal(true).optional(),
     selfieFileId: opt(s),
     flags: strs,
     autoCheckedOut: b.nullish().transform((v) => v ?? false),

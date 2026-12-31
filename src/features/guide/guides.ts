@@ -492,7 +492,6 @@ const EMPLOYEE_GUIDES: readonly Guide[] = [
       { key: 'reopen', screen: 'attendance', to: '/me/attendance', targets: [] },
       { key: 'consent', screen: 'attendance', targets: [] },
       { key: 'night', screen: 'attendance', targets: [] },
-      { key: 'lock', screen: 'attendance', targets: [] },
       { key: 'unlock', screen: 'attendance', targets: [] },
     ],
   },

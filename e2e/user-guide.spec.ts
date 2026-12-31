@@ -453,7 +453,7 @@ const READING: { portal: Portal; guide: string; steps: [string, string][] }[] = 
   { portal: 'EMPLOYEE', guide: 'board', steps: [['period', id('board-top')], ['cards', id('board')], ['mine', id('board-arrange')]] },
   { portal: 'ORG', guide: 'achievement', steps: [['tab', '[role="tab"][data-tab="achievement"]'], ['who', id('p8-achievement-node')], ['read', id('p8-achievement')]] },
   { portal: 'EMPLOYEE', guide: 'myTargets', steps: [['period', id('p8-my-targets-kind')], ['read', id('p8-my-targets')], ['notice', '']] },
-  { portal: 'EMPLOYEE', guide: 'phone', steps: [['reopen', ''], ['consent', ''], ['night', ''], ['lock', ''], ['unlock', '']] },
+  { portal: 'EMPLOYEE', guide: 'phone', steps: [['reopen', ''], ['consent', ''], ['night', ''], ['unlock', '']] },
 ];
 for (const f of READING) {
   test(`${f.portal} ${f.guide}: every step finds its part on the real page`, async ({ page }, info) => {

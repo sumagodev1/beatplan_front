@@ -157,6 +157,14 @@ describe('W5 review: answers, order, pages, search, chart', () => {
     expect(await screen.findByTestId('report-table')).toBeTruthy();
     expect(run).toHaveBeenLastCalledWith('RPT-01', expect.objectContaining({ sort: { key: 'person', dir: 'ASC' } }));
   });
+  it('the usual order is marked in the header, and its column can be turned around', async () => {
+    const run = vi.fn(async () => answer());
+    renderPage({ definition: async () => reportDefinitionSchema.parse({ ...DEF, defaultSort: { key: 'day', dir: 'DESC' } }), run });
+    const head = await screen.findByRole('columnheader', { name: /Date/ });
+    expect(head).toHaveAttribute('aria-sort', 'descending');
+    fireEvent.click(within(head).getByRole('button'));
+    await waitFor(() => expect(run).toHaveBeenLastCalledWith('RPT-01', expect.objectContaining({ sort: { key: 'day', dir: 'ASC' } })));
+  });
   it('RR3 a page past the end: not "no rows for these filters", and a way to the last page', async () => {
     const run = vi.fn(async (_c: string, x: ReportRunRequest) => (x.page! > 1 ? answer({ rows: [], pagination: { page: x.page, pageSize: 25, total: 2 } }) : answer()));
     renderPage({ definition: async () => DEF, run }, '/org/reports/view/RPT-01?page=9');

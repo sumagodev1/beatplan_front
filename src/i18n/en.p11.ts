@@ -609,6 +609,8 @@ export const enP11 = {
   'err.EXPORT_NOT_READY': 'This export is not finished yet. Wait until it says Ready.',
   'err.REPORT_TIMEOUT.title': 'This takes too long to show here',
   'err.REPORT_TIMEOUT': 'Choose a shorter period or fewer people, or create a file instead.',
+  'err.REPORT_BUILDING.title': 'The figures are still being prepared',
+  'err.REPORT_BUILDING': 'Some days of this period are not ready yet. Try again in a few minutes.',
   'err.EXPORT_EXPIRED.title': 'File no longer available',
   'err.EXPORT_EXPIRED': 'This file is no longer available. Create it again.',
   'err.EXPORT_SCOPE_CHANGED.title': 'Your access has changed',

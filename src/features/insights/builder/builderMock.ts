@@ -17,6 +17,7 @@ import { mockMasterValues } from '@/features/studio/mock';
 import { mockCustomerExport, mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { mockKpiViews } from '../mock';
 import { presetDays } from '../period';
+import { mockFiles } from '../exports/mockFiles';
 import { reportOpenInMock } from '../reports/reportsMock';
 import type { PeriodPreset } from '../types';
 import type { BuilderFilter, ReportQuery, SavedViewCreate, SavedViewUpdate } from './schemas';
@@ -398,7 +399,7 @@ function paged(c: Caller, raw: unknown, page: number, pageSize: number) {
 }
 
 /** §6 (exports mock): a question as a file, all lines. */
-export function mockQueryFile(c: Caller, raw: unknown): { title: string; count: number; header: string[]; rows: unknown[][] } {
+function mockQueryFile(c: Caller, raw: unknown): { title: string; count: number; header: string[]; rows: unknown[][] } {
   const a = answer(c, raw);
   const text = (v: unknown) => (v && typeof v === 'object' ? orderText(v) : v) ?? '';
   return { title: a.d.label, count: a.rows.length, header: a.columns.map((x) => x.label), rows: a.rows.map((r) => a.columns.map((x) => text(r.cells[x.key]))) };
@@ -507,13 +508,15 @@ function checkQuestion(c: Caller, v: { source: string; report?: string | null; q
 }
 
 /** The question of a view for a file; a view with withheld values gives none (403 VIEW_RESTRICTED). */
-export function mockViewQuestion(c: Caller, id: string): { name: string; report: string | null; query: Record<string, unknown> } {
+function mockViewQuestion(c: Caller, id: string): { name: string; report: string | null; query: Record<string, unknown> } {
   const v = mineOrShared(c, id);
   if (readable(c, v).withheld.length) throw err('FORBIDDEN', 'This view names something outside your access', 403, { reason: 'VIEW_RESTRICTED' });
   return { name: v.name, report: v.report, query: v.query };
 }
 
 export function installBuilderMock(server: MockServer, auth: { tenantCaller(req: MockRequest): Caller }, options: { persist?: boolean } = {}) {
+  mockFiles.query = mockQueryFile;
+  mockFiles.view = mockViewQuestion;
   persist = options.persist ?? true;
   views = (persist && loadJSON<MView[]>(KEY)) || [];
   const caller = (req: MockRequest, key = 'report.standard.view') => {

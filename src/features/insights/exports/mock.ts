@@ -11,8 +11,7 @@ import { ApiError, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { uuid } from '@/lib/utils';
 import { mockEnabledModules, mockFeatureOn, mockLimit, toCsv } from '@/features/platform/mock';
-import { mockQueryFile, mockViewQuestion } from '../builder/builderMock';
-import { mockReportFile } from '../reports/reportsMock';
+import { mockFiles } from './mockFiles';
 import { authzOf } from '@/features/rbac/mock';
 import { mockCustomerExport } from '@/features/orgcore/mock';
 import { mockNotify } from '@/features/fieldwork/mock';
@@ -146,12 +145,12 @@ function fileOf(c: Caller, body: Record<string, unknown>): MFile {
     count: x.count,
     csv: () => toCsv(x.header, x.rows.map((r) => Object.fromEntries(x.header.map((h, i) => [h, r[i]])))),
   });
-  if (source.report) return made(mockReportFile(c, source.report, run));
+  if (source.report) return made(mockFiles.report!(c, source.report, run));
   if (source.view) {
-    const v = mockViewQuestion(c, source.view);
-    return made(v.report ? mockReportFile(c, v.report, v.query) : mockQueryFile(c, v.query), v.name);
+    const v = mockFiles.view!(c, source.view);
+    return made(v.report ? mockFiles.report!(c, v.report, v.query) : mockFiles.query!(c, v.query), v.name);
   }
-  return made(mockQueryFile(c, source.query));
+  return made(mockFiles.query!(c, source.query));
 }
 
 function finish(j: MJob, now: number) {

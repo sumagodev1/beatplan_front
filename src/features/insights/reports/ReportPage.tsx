@@ -341,6 +341,8 @@ function RunAnswer({
   const fieldRefused = isCode(res.error, 'FORBIDDEN') && detailReason((res.error as ApiError).details) === 'FIELD_NOT_ALLOWED';
   const lost = isCode(res.error, 'NOT_FOUND');
   const a = res.data;
+  // the order the rows are in: the chosen one, else the report's usual order (its column is marked too)
+  const order = s.sort ?? tableOf(def, s.groupKey).defaultSort;
   // a page past the end (rows gone since the address was made): said so, with the way to the last page
   const pastEnd = !!a && a.rows.length === 0 && a.pagination.total > 0 && a.pagination.page > 1;
   const helpOf = (key: string) => shownColumns.find((c) => c.key === key)?.helpText ?? tableOf(def, s.groupKey).columns.find((c) => c.key === key)?.helpText ?? null;
@@ -476,8 +478,9 @@ function RunAnswer({
                   columns={columns}
                   rowKey={(r) => r.key}
                   sortMode="server"
-                  sort={s.sort ? { key: s.sort.key, dir: s.sort.dir === 'ASC' ? 'asc' : 'desc' } : null}
-                  onSortChange={(x) => s.setSort(x ? { key: x.key, dir: x.dir === 'asc' ? 'ASC' : 'DESC' } : null)}
+                  sort={{ key: order.key, dir: order.dir === 'ASC' ? 'asc' : 'desc' }}
+                  // after descending comes the usual order; when that is the descending one itself, the other direction
+                  onSortChange={(x) => s.setSort(x ? { key: x.key, dir: x.dir === 'asc' ? 'ASC' : 'DESC' } : s.sort ? null : { key: order.key, dir: 'ASC' })}
                   onRowClick={def.detail && !s.groupKey ? (r) => !r.total && s.setGroup(r.key) : undefined}
                   rowLabel={
                     def.detail && !s.groupKey ? (r) => t('insights.reports.openGroup', { row: cellText(r.cells[a.columns[0]?.key ?? ''], a.columns[0] ?? { type: 'TEXT' }, f) ?? r.key }) : undefined

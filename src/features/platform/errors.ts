@@ -353,6 +353,7 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     // Phase 11 §6 / §13.B7b: the download of an export job.
     case 'EXPORT_NOT_READY':
     case 'REPORT_TIMEOUT':
+    case 'REPORT_BUILDING':
     case 'EXPORT_EXPIRED':
     case 'EXPORT_SCOPE_CHANGED':
       return { code: e.code, title: title(e.code), message: t(key(`err.${e.code}`)) };

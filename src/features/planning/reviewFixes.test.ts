@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACHIEVEMENT_BANDS, ACHIEVEMENT_THRESHOLDS, achievementTone, bandsOf, CLOSED_LOCK_REASONS, countsAsLoad, isFinishedCategory } from './policy';
 import { actionNeeds, allowedExceptionActions, commonExceptionActions, escalateAfterOf, exceptionActionOption, impactPolicyOf, targetAnchorOf } from './adapters';
-import { currentPeriod, moneyFormatter, numberLocaleOf, periodText, periodWindow } from './ui';
+import { currentPeriod, latinDigits, moneyFormatter, numberLocaleOf, periodText, periodWindow } from './ui';
 import { checkDraft, editBodyOf, openingDay, rejectionOf, type Draft } from './PlanBuilder';
 import { equalSplit, overlapsPeriod } from './Targets';
 import { dayAfter, groupLines, loadAfter } from './Replanning';
@@ -234,6 +234,10 @@ describe('periods and formats (code review M4 / M9, UI review M7 / M8)', () => {
     expect(numberLocaleOf('de-DE', 'en')).toBe('de-DE');
     expect(numberLocaleOf(null, 'mr')).toBe('mr-IN');
     expect(numberLocaleOf(null, null)).toBeUndefined();
+    // the same digits as in reports and cards: Marathi alone would write १.५
+    expect(new Intl.NumberFormat('mr-IN').format(1.5)).toBe('१.५');
+    expect(new Intl.NumberFormat(latinDigits('mr-IN')).format(1.5)).toBe('1.5');
+    expect([latinDigits(undefined), latinDigits('en-IN-u-nu-latn')]).toEqual([undefined, 'en-IN-u-nu-latn']);
     expect(moneyFormatter('en-US', 'USD').format(1200)).toBe('$1,200');
     expect(moneyFormatter('en-US', null).format(1200.5)).toBe('1,200.5');
     expect(moneyFormatter('en-US', 'not-a-code').format(7)).toBe('7');

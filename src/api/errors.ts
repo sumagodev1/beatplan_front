@@ -49,6 +49,8 @@ export const ERROR_CODES = [
   'EXPORT_SCOPE_CHANGED',
   // Phase 11 (§13.B6a): a report or figure query past the statement timeout (503): narrow the filter or export
   'REPORT_TIMEOUT',
+  // Phase 11 (§13.B7b): the days of a report are still being prepared (503, retryable): a file waits for them
+  'REPORT_BUILDING',
 ] as const;
 
 export type KnownErrorCode = (typeof ERROR_CODES)[number];

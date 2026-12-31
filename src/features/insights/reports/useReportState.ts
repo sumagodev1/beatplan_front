@@ -33,7 +33,7 @@ export const pickersOf = (def: Pick<ReportDefinition, 'pickers'>) => REPORT_PICK
 export const ownFiltersOf = (def: Pick<ReportDefinition, 'filters'>) => def.filters.filter((f) => (OWN_FILTER_KINDS as readonly string[]).includes(f.kind));
 
 /** The table a run shows: the report's own columns, or those of the rows behind one row. */
-export const tableOf = (def: Pick<ReportDefinition, 'columns' | 'defaultColumns' | 'detail'>, groupKey: string | null | undefined): Pick<ReportDefinition, 'columns' | 'defaultColumns'> =>
+export const tableOf = (def: Pick<ReportDefinition, 'columns' | 'defaultColumns' | 'defaultSort' | 'detail'>, groupKey: string | null | undefined): Pick<ReportDefinition, 'columns' | 'defaultColumns' | 'defaultSort'> =>
   groupKey && def.detail ? def.detail : def;
 
 function ownValue(f: ReportFilterField, raw: string | null): ReportFilterValue | undefined {

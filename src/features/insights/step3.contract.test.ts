@@ -18,8 +18,10 @@ import { installStudioMock } from '@/features/studio/mock';
 import { installOrgCoreMock } from '@/features/orgcore/mock';
 import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import { openApiCheck, type OpenApiDoc } from '@/test/openapiCheck';
+import { installExportsMock } from './exports/mock';
 import { installInsightsMock } from './mock';
 import { builderApiFor } from './builder/api';
+import { cardRequest } from './dashboards/boardModel';
 import { dashboardsApiFor } from './dashboards/api';
 import type { ReportQuery } from './builder/schemas';
 import { exportsApiFor } from './exports/api';
@@ -59,6 +61,7 @@ beforeAll(() => {
   installStudioMock(server, auth, { persist: false });
   installOrgCoreMock(server, auth, { persist: false });
   installInsightsMock(server, auth, { persist: false });
+  installExportsMock(server, auth, { persist: false });
 });
 
 describe.skipIf(!available)('step 3 against the server’s document', () => {
@@ -99,7 +102,7 @@ describe.skipIf(!available)('step 3 against the server’s document', () => {
         await compare(async () => {
           for (const r of (await api.list()).reports.slice(0, 6)) {
             await api.definition(r.code);
-            await api.run(r.code, { period: { preset: 'THIS_WEEK' }, page: 1, pageSize: 50 } as never);
+            await api.run(r.code, { filters: { period: { preset: 'THIS_WEEK' } }, page: 1, pageSize: 50 });
           }
         }),
       ),
@@ -118,7 +121,7 @@ describe.skipIf(!available)('step 3 against the server’s document', () => {
           await api.view(v.id);
           await api.views();
           await api.runView(v.id, 1, 50);
-          await api.updateView(v.id, { version: v.version, name: 'Contract 2' } as never);
+          await api.updateView(v.id, { version: v.version, name: 'Contract 2' });
           const copy = await api.copyView(v.id, 'op-2', 'Contract 3');
           await api.deleteView(copy.view.id);
         }),
@@ -135,7 +138,7 @@ describe.skipIf(!available)('step 3 against the server’s document', () => {
         await compare(async () => {
           await api.options();
           const code = (await reportsApiFor(client).list()).reports[0]!.code;
-          await api.request({ source: { report: code }, format: 'CSV', period: { preset: 'THIS_WEEK' } } as never, 'op-4');
+          await api.request({ source: { report: code }, format: 'CSV', filters: { period: { preset: 'THIS_WEEK' } } }, 'op-4');
           await api.request({ source: { view: v.id }, format: 'CSV' }, 'op-5');
           const made = await api.request({ source: { query: { ...QUERY } }, format: 'CSV' }, 'op-6');
           const id = made.job.id;
@@ -155,12 +158,12 @@ describe.skipIf(!available)('step 3 against the server’s document', () => {
         await compare(async () => {
           for (const b of await api.list()) {
             const l = await api.layout(b.key);
-            for (const w of l.widgets) await api.data(w.id, { period: { preset: 'THIS_WEEK' }, filters: {} } as never);
-            await api.choose(b.key, { hidden: l.widgets.slice(0, 1).map((w) => w.id), order: l.widgets.map((w) => w.id), period: 'LAST_WEEK' } as never);
+            for (const w of l.widgets) await api.data(w.id, cardRequest(w, { preset: 'THIS_WEEK' }, {}));
+            await api.choose(b.key, { hidden: l.widgets.slice(0, 1).map((w) => w.id), order: l.widgets.map((w) => w.id), period: 'LAST_WEEK' });
           }
           const first = (await api.templates())[0]!;
           const x = await api.template(first.key);
-          const changed = await api.updateTemplate(x.key, { version: x.version, reason: 'contract', active: true } as never);
+          const changed = await api.updateTemplate(x.key, { version: x.version, reason: 'contract', active: true });
           await api.resetTemplate(x.key, { version: changed.version, reason: 'contract' });
         }),
       ),

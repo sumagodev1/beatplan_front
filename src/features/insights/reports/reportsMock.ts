@@ -19,6 +19,7 @@ import { authzOf, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockMasterValues } from '@/features/studio/mock';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { mockKpiViews } from '../mock';
+import { mockFiles } from '../exports/mockFiles';
 import { presetDays } from '../period';
 import { checkFigureFilters, mockReportFilterOptions } from '../filtersMock';
 import { PERIOD_PRESETS, type FilterKind, type KpiValue, type Period, type PeriodPreset } from '../types';
@@ -398,6 +399,9 @@ function run(c: Caller, code: string, body: unknown) {
   const ids = Object.fromEntries(['nodeId', 'territoryNodeId', 'teamId', 'userId'].filter((k) => typeof filters[k] === 'string').map((k) => [k, filters[k] as string]));
   const narrowed = checkFigureFilters({ tenantId: c.tenantId, userId: c.userId, today, surfaces: r.viewKeys.filter((k) => v.perms.has(k)) }, ids, false);
 
+  // the period first, then columns and filters, as the server checks them
+  const days = periodDays(filters.period, settingsOf(c.tenantId, code).defaultPeriod ?? r.defaultPeriod, today, weekStart);
+  if (daysBetween(days.from, days.to) + 1 > r.maxDays) throw invalid([{ path: 'filters.period', code: 'OUT_OF_RANGE', params: { maxDays: r.maxDays, fileMaxDays: r.fileMaxDays ?? r.maxDays } }]);
   const issues: { path: string; code: string; params?: Record<string, unknown> }[] = [];
   const byKey = new Map(r.columns.map((x) => [x.key, x]));
   const wanted = Array.isArray(b.columns) ? (b.columns as string[]) : defaultColumnsOf(c, r);
@@ -426,8 +430,6 @@ function run(c: Caller, code: string, body: unknown) {
   const includeInactive = filters.includeInactive === true;
   if (includeInactive && !allScope(c, r)) issues.push({ path: 'filters.includeInactive', code: 'NOT_ALLOWED' });
   if (issues.length) throw invalid(issues);
-  const days = periodDays(filters.period, settingsOf(c.tenantId, code).defaultPeriod ?? r.defaultPeriod, today, weekStart);
-  if (daysBetween(days.from, days.to) + 1 > r.maxDays) throw invalid([{ path: 'filters.period', code: 'OUT_OF_RANGE', params: { maxDays: r.maxDays, fileMaxDays: r.fileMaxDays ?? r.maxDays } }]);
   const columns = wanted.map((k) => byKey.get(k)!);
   const shown = columns.filter((x) => columnOpen(x, v));
   if (!columnOpen(sorted!, v)) throw new ApiError({ code: 'FORBIDDEN', message: 'You may not sort by this column', status: 403, details: { reason: 'FIELD_NOT_ALLOWED', field: sort.key } });
@@ -518,7 +520,7 @@ export function reportOpenInMock(c: Caller, code: string): boolean {
 }
 
 /** §6 (exports mock): a report as a file — its rows, all pages, checked like a run. */
-export function mockReportFile(c: Caller, code: string, body: Record<string, unknown>): { title: string; count: number; header: string[]; rows: unknown[][] } {
+function mockReportFile(c: Caller, code: string, body: Record<string, unknown>): { title: string; count: number; header: string[]; rows: unknown[][] } {
   const first = run(c, code, { ...body, page: 1, pageSize: 100 });
   const rows = [...first.rows];
   for (let p = 2; rows.length < first.pagination.total; p++) rows.push(...run(c, code, { ...body, page: p, pageSize: 100 }).rows);
@@ -527,6 +529,7 @@ export function mockReportFile(c: Caller, code: string, body: Record<string, unk
 }
 
 export function installReportsMock(server: MockServer, auth: { tenantCaller(req: MockRequest): Caller }) {
+  mockFiles.report = mockReportFile;
   server
     .on('GET', '/reports', (req) => {
       const c = auth.tenantCaller(req);

@@ -37,9 +37,9 @@ describe('dashboard answers', () => {
     expect(r.error!.issues[0]!.path[0]).toBe('data');
   });
 
-  it('a widget without data yet (target_achievement, B4b) or an unknown one is refused', () => {
-    expect(widgetDataSchema.safeParse(head('target_achievement', {})).success).toBe(false);
-    expect(widgetDataSchema.safeParse(head('nope', {})).success).toBe(false);
+  it('a widget of a later server is let through (its card says it is not known yet) and never breaks the other cards', () => {
+    expect(widgetDataSchema.safeParse(head('nope', { anything: 1 })).success).toBe(true);
+    expect(widgetDataSchema.safeParse(head('nope', undefined)).success).toBe(true);
   });
 
   it('a layout keeps hidden cards and fields the server adds later', () => {

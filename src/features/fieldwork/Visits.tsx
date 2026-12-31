@@ -298,6 +298,12 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
           <span className="flex flex-wrap items-center gap-1.5">
             <StateLabel code={v.status} labels={v.statusLabels} category={v.statusCategory} testId="p9-visit-state" />
             <Badge tone={v.source === 'UNPLANNED' ? 'violet' : 'neutral'}>{codeWord('visitSource', v.source)}</Badge>
+            {/* P11-K75: as in the list — it stays on this day's list, but isn't counted for this day */}
+            {v.moved && (
+              <span data-testid="p11-visit-moved">
+                <Badge tone="neutral">{t('p11.vis.moved')}</Badge>
+              </span>
+            )}
           </span>
         }
       />

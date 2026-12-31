@@ -3420,24 +3420,27 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     const date = qp(req, 'date');
     if (!isDate(date)) throw invalid('date', 'Required');
     const vs = visitsInScope(c, req).filter((v) => v.date === date);
-    const n = (p: (v: MVisit) => boolean) => vs.filter(p).length;
+    // P11-K75: a rejected unplanned visit is in `rejected`, by its state and in the notes on evidence, in no other count
+    const isRejected = (v: MVisit) => v.source === 'UNPLANNED' && v.flags.includes('UNPLANNED_REJECTED');
+    const counted = vs.filter((v) => !isRejected(v));
+    const n = (p: (v: MVisit) => boolean) => counted.filter(p).length;
+    const listed = (p: (v: MVisit) => boolean) => vs.filter(p).length;
     const byUser = new Map<string, MVisit[]>();
-    for (const v of vs) (byUser.get(v.userId) ?? byUser.set(v.userId, []).get(v.userId)!).push(v);
+    for (const v of counted) (byUser.get(v.userId) ?? byUser.set(v.userId, []).get(v.userId)!).push(v);
     return {
       date,
       planned: n((v) => v.source === 'PLANNED'),
       completed: n((v) => v.status === 'COMPLETED'),
-      ...doneSplit(vs),
+      ...doneSplit(counted),
       inProgress: n((v) => v.status === 'IN_PROGRESS'),
       missed: n((v) => v.status === 'MISSED'),
       pending: n((v) => v.status === 'OPEN'),
-      // P11-K75: a rejected unplanned visit is in no other count
-      unplanned: n((v) => v.source === 'UNPLANNED' && !v.flags.includes('UNPLANNED_REJECTED')),
-      rejected: n((v) => v.source === 'UNPLANNED' && v.flags.includes('UNPLANNED_REJECTED')),
+      unplanned: n((v) => v.source === 'UNPLANNED'),
+      rejected: vs.length - counted.length,
       productive: n((v) => v.productive === true),
-      outOfRadius: n((v) => v.flags.includes('OUT_OF_RADIUS')),
-      evidenceMissing: n((v) => v.flags.includes('EVIDENCE_MISSING') || v.flags.includes('EVIDENCE_PENDING_UPLOAD')),
-      byStatus: Object.entries(VISIT_STATES).map(([status, s]) => ({ status, labels: s.labels, category: s.category, count: n((v) => v.status === status) })),
+      outOfRadius: listed((v) => v.flags.includes('OUT_OF_RADIUS')),
+      evidenceMissing: listed((v) => v.flags.includes('EVIDENCE_MISSING') || v.flags.includes('EVIDENCE_PENDING_UPLOAD')),
+      byStatus: Object.entries(VISIT_STATES).map(([status, s]) => ({ status, labels: s.labels, category: s.category, count: listed((v) => v.status === status) })),
       byUser: [...byUser.entries()].map(([userId, list]) => ({
         userId,
         userName: userName(c.tenantId, userId),

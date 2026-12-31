@@ -308,7 +308,8 @@ function enumOf(schema: z.ZodType | undefined, el = false): string[] | null {
 function serverEnumOf(raw: OA | undefined): string[] | null {
   if (!raw) return null;
   const p = deref(raw);
-  if (p.enum) return p.enum.map(String);
+  // `true` only (z.literal(true), "or it is missing") is a boolean to the reader, not a list of values
+  if (p.enum) return p.enum.every((v) => typeof v === 'boolean') ? null : p.enum.map(String);
   if (p.type === 'array' && p.items) {
     const it = deref(p.items);
     return it.enum ? it.enum.map(String) : null;

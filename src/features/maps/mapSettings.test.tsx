@@ -64,6 +64,18 @@ describe('map keys of the Super Admin', () => {
     expect(screen.getByTestId('save-map-settings')).toBeDisabled();
   });
 
+  it('says that maps use the built-in key while none is saved', async () => {
+    vi.stubEnv('VITE_GOOGLE_MAPS_KEY', KEY);
+    api.tenant.mockResolvedValue(tenantRow());
+    const { unmount } = render(<MapSettingsPanel tenantId="t1" />);
+    expect(await screen.findByTestId('map-key-web-state')).toHaveTextContent('Uses the built-in key, ends in aaaa');
+    expect(screen.getByTestId('map-key-roads-state')).toHaveTextContent('Not set');
+    unmount();
+    api.tenant.mockResolvedValue(tenantRow({ webKeySource: 'DEFAULT' }));
+    render(<MapSettingsPanel tenantId="t1" />);
+    expect(await screen.findByTestId('map-key-web-state')).toHaveTextContent('Uses the platform default');
+  });
+
   it('Roads needs both keys; an empty limit means the default; a refused key is shown', async () => {
     api.tenant.mockResolvedValue(tenantRow());
     const { unmount } = render(<MapSettingsPanel tenantId="t1" />);
@@ -90,7 +102,7 @@ describe('the key of the signed-in organization', () => {
   const src = () => document.querySelector<HTMLScriptElement>('script[src*="maps.googleapis.com"]')?.src ?? '';
   const settle = () => act(async () => void (await Promise.resolve()));
 
-  it('comes from the server only: no key there means no Google map, whatever the build settings say', async () => {
+  it('is the one the source gives: none there means no Google map (session.ts decides about the built-in key)', async () => {
     vi.stubEnv('VITE_GOOGLE_MAPS_KEY', 'env-key');
     setGoogleMapsSource(() => Promise.resolve({ key: 'server-key', region: 'IN' }));
     render(<Map />);

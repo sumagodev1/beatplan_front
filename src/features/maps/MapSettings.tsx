@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { MapPinned, Save } from 'lucide-react';
 import { ApiError } from '@/api';
 import { useAsync } from '@/auth/hooks';
+import { googleMapsKey } from '@/lib/googleMaps';
 import { t } from '@/i18n';
 import { fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
@@ -57,7 +58,9 @@ function KeyField({
 }) {
   const off = name === 'web' ? draft.webOff : draft.roadsOff;
   const id = `map-key-${name}`;
-  const now = !state.set ? (source === 'DEFAULT' ? t('sa.map.usesDefault') : t('sa.map.notSet')) : state.readable ? t('sa.map.stored', { last4: state.last4 ?? '' }) : t('sa.map.unreadable');
+  const builtIn = name === 'web' ? googleMapsKey() : '';
+  const unset = source === 'DEFAULT' ? t('sa.map.usesDefault') : builtIn ? t('sa.map.usesBuiltIn', { last4: builtIn.slice(-4) }) : t('sa.map.notSet');
+  const now = !state.set ? unset : state.readable ? t('sa.map.stored', { last4: state.last4 ?? '' }) : t('sa.map.unreadable');
   return (
     <div className="space-y-1.5">
       <Field
@@ -78,7 +81,7 @@ function KeyField({
         />
       </Field>
       <div className="flex flex-wrap items-center gap-3 text-xs text-ink-2">
-        <Badge tone={!state.readable ? 'red' : state.set || source === 'DEFAULT' ? 'green' : 'neutral'}>
+        <Badge tone={!state.readable ? 'red' : state.set || source === 'DEFAULT' || builtIn ? 'green' : 'neutral'}>
           <span data-testid={`${id}-state`}>{now}</span>
         </Badge>
         {state.set && <Checkbox checked={off} onChange={(v) => set(name === 'web' ? { webOff: v } : { roadsOff: v })} disabled={!canWrite} label={t(source ? 'sa.map.removeOwn' : 'sa.map.remove')} />}
@@ -221,7 +224,11 @@ function MapSettingsForm({ data, tenantId, onSaved, onReload }: { data: MapSetti
       <ReasonDialog
         open={saving}
         title={removed.length ? t('sa.map.removeTitle', { keys: removed.join(', ') }) : t('sa.map.saveTitle')}
-        description={removed.length ? `${t(lost)} ${t(own ? 'sa.map.saveOwnBody' : 'sa.map.saveBody')}` : t(own ? 'sa.map.saveOwnBody' : 'sa.map.saveBody')}
+        description={
+          removed.length
+            ? `${t(draft.webOff && googleMapsKey() ? 'sa.map.removeToBuiltInBody' : lost)} ${t(own ? 'sa.map.saveOwnBody' : 'sa.map.saveBody')}`
+            : t(own ? 'sa.map.saveOwnBody' : 'sa.map.saveBody')
+        }
         tone={removed.length ? 'danger' : 'primary'}
         confirmLabel={t(removed.length ? 'sa.map.removeConfirm' : 'p.save')}
         minReason={CLOSEOUT_REASON_MIN}

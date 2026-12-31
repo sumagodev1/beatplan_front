@@ -109,7 +109,8 @@ export const ORG_ROUTES: ScreenRoute[] = [
   // Phase 11 W5: the standard reports from the server (B6a)
   { path: 'reports', title: 'route.org.reports', Component: lazyRetry(() => import('@/features/insights/reports/pages').then((m) => ({ default: m.OrgReportsPage }))), navKey: 'org-reports', live: true },
   { path: 'reports/view/:reportCode', title: 'route.org.reports.view.reportCode', Component: lazyRetry(() => import('@/features/insights/reports/pages').then((m) => ({ default: m.OrgReportViewPage }))), navKey: 'org-reports', live: true },
-  { path: 'reports/builder', title: 'route.org.reports.builder', Component: lazyRetry(() => import('@/portals/org/ReportBuilder')), navKey: 'org-builder' },
+  { path: 'reports/builder', title: 'route.org.reports.builder', Component: lazyRetry(() => import('@/features/insights/builder/BuilderPage')), navKey: 'org-builder', live: true },
+  { path: 'reports/saved/:viewId', title: 'insights.views.one', Component: lazyRetry(() => import('@/features/insights/reports/pages').then((m) => ({ default: m.OrgSavedViewPage }))), navKey: 'org-reports', live: true },
   // Phase 11 §9 (v2.1): every menu entry the server sends has its route from the start, with its navKey; until its
   // module lands it shows NotAvailableYet in live and mock mode (`npm run check:release` fails while one is left).
   { path: 'reports/exports', title: 'insights.nav.exports', Component: lazyRetry(() => import('@/features/insights/exports/ExportsPage')), navKey: 'org-exports', live: true },
@@ -157,6 +158,9 @@ export const MANAGER_ROUTES: ScreenRoute[] = [
   { path: 'approvals', title: 'route.mgr.approvals', Component: lazyRetry(() => import('@/portals/manager/Approvals')), live: true },
   { path: 'reports', title: 'route.mgr.reports', Component: lazyRetry(() => import('@/features/insights/reports/pages').then((m) => ({ default: m.TeamReportsPage }))), live: true },
   { path: 'reports/view/:reportCode', title: 'route.org.reports.view.reportCode', Component: lazyRetry(() => import('@/features/insights/reports/pages').then((m) => ({ default: m.TeamReportViewPage }))), live: true },
+  { path: 'reports/saved/:viewId', title: 'insights.views.one', Component: lazyRetry(() => import('@/features/insights/reports/pages').then((m) => ({ default: m.TeamSavedViewPage }))), live: true },
+  // no menu entry of its own: reached from a report and from the notice that a file is ready
+  { path: 'reports/exports', title: 'insights.nav.exports', Component: lazyRetry(() => import('@/features/insights/exports/ExportsPage')), live: true },
   { path: 'calendar', title: 'insights.nav.teamCalendar', Component: lazyRetry(() => import('@/features/insights/calendar/CalendarPage').then((m) => ({ default: m.TeamCalendarPage }))), navKey: 'mgr-calendar', live: true },
   { path: 'map', title: 'insights.nav.teamMap', Component: lazyRetry(() => import('@/features/insights/calendar/MapPage').then((m) => ({ default: m.TeamMapPage }))), navKey: 'mgr-map', live: true },
   { path: 'profile', title: 'route.mgr.profile', Component: lazyRetry(() => import('@/portals/employee/Profile')), live: true },

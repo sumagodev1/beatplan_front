@@ -13,7 +13,7 @@ import { kpiValueSchema } from '../answerSchemas';
 import { PERIOD_PRESETS, type Period } from '../types';
 
 /** The column types of B6a and those §4.2a adds; any other is shown as text. */
-export const REPORT_COLUMN_TYPES = ['TEXT', 'COUNT', 'NUMBER', 'MONEY', 'PERCENT', 'DISTANCE', 'DURATION', 'DATE', 'DATETIME', 'BOOLEAN', 'LABEL', 'LABELS', 'PERSON', 'CUSTOMER'] as const;
+export const REPORT_COLUMN_TYPES = ['TEXT', 'COUNT', 'NUMBER', 'MONEY', 'PERCENT', 'DISTANCE', 'DURATION', 'DATE', 'DATETIME', 'BOOLEAN', 'LABEL', 'LABELS', 'PERSON', 'CUSTOMER', 'METERS'] as const;
 export type ReportColumnType = (typeof REPORT_COLUMN_TYPES)[number];
 const isColumnType = (v: string): v is ReportColumnType => (REPORT_COLUMN_TYPES as readonly string[]).includes(v);
 /** `type` as sent; `kind` = how this web shows it (TEXT for a type it does not know). */
@@ -43,6 +43,8 @@ export type ReportCell = unknown;
 export const personCellSchema = personSchema.loose();
 export const customerCellOfSchema = customerCellSchema.loose();
 export const codedCellSchema = codedSchema.loose();
+/** §4.2d: metres; `over` — the real distance is more than `value` (the organization's limit for people without exact places). */
+export const metersCellSchema = z.object({ value: z.string(), over: z.boolean().optional() }).loose();
 export type PersonCell = z.infer<typeof personSchema>;
 export type CustomerCell = z.infer<typeof customerCellSchema>;
 export type CodedCell = z.infer<typeof codedSchema>;
@@ -105,8 +107,22 @@ export const reportDefinitionSchema = z
     includeInactive: z.boolean(),
     filters: z.array(reportFilterFieldSchema),
     pageSizes: z.array(z.number().int()),
-    /** §4.2a no. 9 (with B6b): the columns of the rows behind a group (`groupKey`). */
-    detail: z.array(reportColumnSchema).optional().catch(undefined),
+    /** What a row is: a person, a customer, a group or a record. */
+    subject: z.string().optional(),
+    /**
+     * P11-C84: may my file hold fewer records than the screen? Absent: by my permissions there is no file of this report.
+     */
+    exportNarrower: z.boolean().optional(),
+    /** §4.2a no. 9 (B6b): the rows behind a row (a run with `groupKey`) have these columns; null: there are none. */
+    detail: z
+      .object({
+        columns: z.array(reportColumnSchema),
+        defaultColumns: z.array(z.string()),
+        defaultSort: z.object({ key: z.string(), dir: z.enum(['ASC', 'DESC']) }),
+        hiddenFields: z.array(z.string()),
+      })
+      .loose()
+      .nullish(),
   })
   .loose();
 export type ReportDefinition = z.infer<typeof reportDefinitionSchema>;
@@ -132,6 +148,7 @@ export const reportResultSchema = z
   .object({
     code: z.string(),
     title: z.string(),
+    subject: z.string().optional(),
     period: z.object({ from: z.string(), to: z.string() }).loose(),
     currency: z.string(),
     columns: z.array(reportColumnSchema),

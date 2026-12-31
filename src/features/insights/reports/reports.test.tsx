@@ -302,7 +302,7 @@ describe('reports catalogue', () => {
     );
     render(
       <MemoryRouter>
-        <ReportsCatalogue title="Reports" linkTo={(c) => `/org/reports/view/${c}`} api={{ list }} />
+        <ReportsCatalogue viewLinkTo={(id: string) => `/org/reports/saved/${id}`} title="Reports" linkTo={(c) => `/org/reports/view/${c}`} api={{ list }} />
       </MemoryRouter>,
     );
     const cat = await screen.findByTestId('reports-catalogue');
@@ -317,7 +317,7 @@ describe('reports catalogue', () => {
   it('none to open says what to do', async () => {
     render(
       <MemoryRouter>
-        <ReportsCatalogue title="Reports" linkTo={(c) => c} api={{ list: async () => ({ reports: [], views: [] }) }} />
+        <ReportsCatalogue viewLinkTo={(id: string) => `/org/reports/saved/${id}`} title="Reports" linkTo={(c) => c} api={{ list: async () => ({ reports: [], views: [] }) }} />
       </MemoryRouter>,
     );
     expect(await screen.findByText('No reports to open')).toBeTruthy();

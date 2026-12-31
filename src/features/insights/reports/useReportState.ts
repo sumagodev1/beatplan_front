@@ -32,6 +32,10 @@ const PAGE_SIZES = [25, 50, 100] as const;
 export const pickersOf = (def: Pick<ReportDefinition, 'pickers'>) => REPORT_PICKERS.filter((p) => def.pickers.includes(p.kind));
 export const ownFiltersOf = (def: Pick<ReportDefinition, 'filters'>) => def.filters.filter((f) => (OWN_FILTER_KINDS as readonly string[]).includes(f.kind));
 
+/** The table a run shows: the report's own columns, or those of the rows behind one row. */
+export const tableOf = (def: Pick<ReportDefinition, 'columns' | 'defaultColumns' | 'detail'>, groupKey: string | null | undefined): Pick<ReportDefinition, 'columns' | 'defaultColumns'> =>
+  groupKey && def.detail ? def.detail : def;
+
 function ownValue(f: ReportFilterField, raw: string | null): ReportFilterValue | undefined {
   if (raw === null || raw === '') return undefined;
   if (f.kind === 'BOOLEAN') return raw === 'true' ? true : undefined;
@@ -60,7 +64,6 @@ export function useReportState(def: ReportDefinition) {
   });
   const pickers = useMemo(() => pickersOf(def), [def]);
   const own = useMemo(() => ownFiltersOf(def), [def]);
-  const keys = useMemo(() => new Set(def.columns.map((c) => c.key)), [def]);
 
   const state = useMemo(() => {
     const period = periodFromSearch(search, { preset: def.defaultPeriod });
@@ -75,13 +78,17 @@ export function useReportState(def: ReportDefinition) {
       if (v !== undefined) values[f.key] = v;
     }
     const includeInactive = def.includeInactive && search.get('inactive') === '1';
+    // the rows behind a row have columns of their own (§4.2a no. 9)
+    const groupKey = def.detail ? search.get('group') || null : null;
+    const table = tableOf(def, groupKey);
+    const keys = new Set(table.columns.map((c) => c.key));
     const asked = search
       .get('cols')
       ?.split(',')
       .filter((k) => keys.has(k));
     const columns = asked?.length ? [...new Set(asked)] : null;
     const [sortKey, sortDir] = (search.get('sort') ?? '').split(':');
-    const sortable = def.columns.find((c) => c.key === sortKey && c.sortable);
+    const sortable = table.columns.find((c) => c.key === sortKey && c.sortable);
     const sort = sortable && (sortDir === 'ASC' || sortDir === 'DESC') ? { key: sortKey, dir: sortDir as 'ASC' | 'DESC' } : null;
     const q = (search.get('q') ?? '').trim().slice(0, 80);
     const sizeRaw = Number(search.get('size'));
@@ -90,9 +97,8 @@ export function useReportState(def: ReportDefinition) {
         ? (sizeRaw as 25 | 50 | 100)
         : ((def.pageSizes.find((s) => (PAGE_SIZES as readonly number[]).includes(s)) ?? 25) as 25 | 50 | 100);
     const page = Math.max(1, Math.min(100_000, Number.parseInt(search.get('page') ?? '1', 10) || 1));
-    const groupKey = def.detail ? search.get('group') || null : null;
     return { period, ids, values, includeInactive, columns, sort, q, page, pageSize, groupKey };
-  }, [search, def, pickers, own, keys]);
+  }, [search, def, pickers, own]);
 
   /** Change the address; anything but the page starts again at page 1. */
   const update = useCallback(
@@ -143,10 +149,19 @@ export function useReportState(def: ReportDefinition) {
           n.delete('sort');
           if (n.toString() !== before) return;
           // nothing chosen at all: the report's usual order is the closed column; another column that may be sorted
-          const other = def.columns.find((c) => c.sortable && c.key !== field);
+          const other = tableOf(def, n.get('group')).columns.find((c) => c.sortable && c.key !== field);
           if (other) n.set('sort', `${other.key}:ASC`);
         }),
-      setGroup: (g: string | null) => update((n) => void (g ? n.set('group', g) : n.delete('group')), { push: true }),
+      /** Columns, order and search belong to the table that is shown: they start afresh in the other one. */
+      setGroup: (g: string | null) =>
+        update(
+          (n) => {
+            for (const k of ['cols', 'sort', 'q']) n.delete(k);
+            if (g) n.set('group', g);
+            else n.delete('group');
+          },
+          { push: true },
+        ),
     }),
     [update, def],
   );

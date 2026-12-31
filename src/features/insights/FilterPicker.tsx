@@ -37,10 +37,12 @@ export interface FilterPickerProps {
   fetchOptions: FetchFilterOptions;
   /** Called once the choice from the address is checked (and removed when no longer offered). */
   onChecked?: (result: ChoiceCheck) => void;
+  /** The name of the choice once it is known (null: nothing chosen), e.g. for the words of an export. */
+  onName?: (name: string | null) => void;
   className?: string;
 }
 
-export function FilterPicker({ id, label, for: forScreen, filterKey, kind, includeInactive, value, onChange, fetchOptions, onChecked, className }: FilterPickerProps) {
+export function FilterPicker({ id, label, for: forScreen, filterKey, kind, includeInactive, value, onChange, fetchOptions, onChecked, onName, className }: FilterPickerProps) {
   const listId = useId();
   const base = { for: forScreen, key: filterKey, kind, includeInactive: includeInactive || undefined };
   const [open, setOpen] = useState(false);
@@ -55,7 +57,9 @@ export function FilterPicker({ id, label, for: forScreen, filterKey, kind, inclu
   const fetchRef = useRef(fetchOptions);
   const checkedRef = useRef(onChecked);
   const changeRef = useRef(onChange);
+  const nameRef = useRef(onName);
   useLayoutEffect(() => {
+    nameRef.current = onName;
     fetchRef.current = fetchOptions;
     checkedRef.current = onChecked;
     changeRef.current = onChange;
@@ -96,6 +100,9 @@ export function FilterPicker({ id, label, for: forScreen, filterKey, kind, inclu
     if (result === 'removed') changeRef.current(null);
     checkedRef.current?.(result);
   }, [result, value]);
+
+  const chosenName = value && picked?.id === value ? picked.name : null;
+  useEffect(() => nameRef.current?.(chosenName), [chosenName]);
 
   if ((list.data && !list.data.available) || (!list.loading && refused(list.error))) {
     return gone ? (

@@ -354,6 +354,10 @@ function definition(c: Caller, code: string) {
     defaultPeriod: settingsOf(c.tenantId, code).defaultPeriod ?? r.defaultPeriod,
     maxDays: r.maxDays,
     fileMaxDays: r.fileMaxDays ?? r.maxDays,
+    subject: 'PERSON' as const,
+    detail: null,
+    // P11-C84: only with the right to make files
+    ...(v.perms.has('report.export.run') ? { exportNarrower: false } : {}),
     pickers: PICKERS,
     includeInactive: allScope(c, r),
     filters: r.filters.map((f) => ({
@@ -505,6 +509,21 @@ function settingsRow(c: Caller, r: MReport) {
     changed: s.hidden || !!s.defaultColumns || !!s.defaultPeriod,
     version: s.version,
   };
+}
+
+/** Whether a person may open a report (saved views of it follow). */
+export function reportOpenInMock(c: Caller, code: string): boolean {
+  const r = MOCK_REPORTS.find((x) => x.code === code);
+  return Boolean(r) && !settingsOf(c.tenantId, code).hidden && !refusal(r!, viewerOf(c));
+}
+
+/** §6 (exports mock): a report as a file — its rows, all pages, checked like a run. */
+export function mockReportFile(c: Caller, code: string, body: Record<string, unknown>): { title: string; count: number; header: string[]; rows: unknown[][] } {
+  const first = run(c, code, { ...body, page: 1, pageSize: 100 });
+  const rows = [...first.rows];
+  for (let p = 2; rows.length < first.pagination.total; p++) rows.push(...run(c, code, { ...body, page: p, pageSize: 100 }).rows);
+  const text = (v: unknown) => (v && typeof v === 'object' && 'name' in v ? (v as { name: string }).name : v);
+  return { title: first.title, count: rows.length, header: first.columns.map((x) => x.label), rows: rows.map((r) => first.columns.map((x) => text((r.cells as Record<string, unknown>)[x.key]) ?? '')) };
 }
 
 export function installReportsMock(server: MockServer, auth: { tenantCaller(req: MockRequest): Caller }) {

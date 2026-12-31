@@ -9,13 +9,16 @@
  *   screen readers), the table with server order and paging, the totals of ALL matching rows, a reason for every empty
  *   value, a mark on values of a closed week changed since (`changedSinceClosure`), the columns I may not see
  *   (`hiddenFields`) and why people are missing in the list (`hiddenPeopleWhy`, one sentence each, at the totals).
+ * - `?view=<id>`: opened from a saved view of this report (§5.4) — its name, and saving what I change into it or as a new
+ *   one (`report.builder.use`). A file (W4) holds the columns, filters, order and search on screen; offered when the
+ *   definition says a file is possible (`exportNarrower` is there), also for a period too long for the page.
  * - States: loading, empty, error with Retry, no permission / module off (403), not found (404), too slow (503
  *   REPORT_TIMEOUT: narrow the filters), busy (429 TOO_MANY_RUNNING: try again shortly), a period longer than allowed
  *   (`maxDays`, also when the server says so), sorting by a column I may not see (403 FIELD_NOT_ALLOWED).
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
-import { CalendarClock, Columns3, FileBarChart, FileQuestion, RefreshCcw, RotateCcw, Timer, Undo2 } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { CalendarClock, Columns3, FileBarChart, FileDown, FileQuestion, RefreshCcw, RotateCcw, Timer, Undo2 } from 'lucide-react';
 import { ApiError } from '@/api';
 import { useAsync } from '@/auth/hooks';
 import { Outdated, useAnswer } from '../useAnswer';
@@ -27,6 +30,10 @@ import { Badge, Button, Callout, Checkbox, DataTable, EmptyState, Field, Input, 
 import { Pager } from '@/features/platform/ui';
 import { detailReason } from '@/features/platform/errors';
 import { insightsApi } from '../api';
+import { builderApi, type BuilderApi } from '../builder/api';
+import { searchOfStandardView, standardQueryOf } from '../builder/standardView';
+import { ViewActions } from '../builder/ViewActions';
+import { FileExportDialog } from '../exports/FileExportDialog';
 import { FilterPicker, type FetchFilterOptions } from '../FilterPicker';
 import { InsightAnswer, InsightNotes } from '../InsightAnswer';
 import { KpiTile } from '../KpiTile';
@@ -37,7 +44,7 @@ import { reportsApi } from './api';
 import { cellText, isNumeric, ReportCellView, type CellFormat } from './cells';
 import { HelpTip } from './HelpTip';
 import type { ReportColumn, ReportDefinition, ReportFilterField, ReportResult } from './schemas';
-import { periodLength, REPORT_PICKERS, runRequestOf, useReportState, type PickerParam, type ReportState } from './useReportState';
+import { periodLength, REPORT_PICKERS, runRequestOf, tableOf, useReportState, type PickerParam, type ReportState } from './useReportState';
 
 type Api = Pick<typeof reportsApi, 'definition' | 'run'>;
 
@@ -46,8 +53,11 @@ export interface ReportPageProps {
   /** The list of reports of this portal (breadcrumb and "back"). */
   backTo: string;
   backLabel: string;
+  /** Where my exports are in this portal; none: no files here. */
+  exportsPath?: string;
   api?: Api;
   fetchOptions?: FetchFilterOptions;
+  viewsApi?: BuilderApi;
 }
 
 const isCode = (e: unknown, code: string) => e instanceof ApiError && e.code === code;
@@ -59,7 +69,7 @@ function maxDaysOf(e: unknown): number | null {
   return typeof hit?.params?.maxDays === 'number' ? hit.params.maxDays : null;
 }
 
-export function ReportPage({ code, backTo, backLabel, api = reportsApi, fetchOptions = insightsApi.filterOptions }: ReportPageProps) {
+export function ReportPage({ code, backTo, backLabel, exportsPath, api = reportsApi, fetchOptions = insightsApi.filterOptions, viewsApi = builderApi }: ReportPageProps) {
   const def = useAsync(() => api.definition(code), [code]);
   const crumbs = [{ label: backLabel, to: backTo }, { label: def.data?.title ?? code }];
   if (isCode(def.error, 'NOT_FOUND'))
@@ -82,13 +92,15 @@ export function ReportPage({ code, backTo, backLabel, api = reportsApi, fetchOpt
     <>
       <PageHeader title={def.data?.title ?? code} description={def.data?.description ?? undefined} breadcrumbs={crumbs} icon={FileBarChart} badge={<Badge>{code}</Badge>} />
       <InsightAnswer loading={def.loading && !def.data} error={def.error} onRetry={def.reload} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
-        {def.data && <ReportRun key={def.data.code} def={def.data} api={api} fetchOptions={fetchOptions} />}
+        {def.data && <ReportRun key={def.data.code} def={def.data} api={api} fetchOptions={fetchOptions} backTo={backTo} exportsPath={exportsPath} viewsApi={viewsApi} />}
       </InsightAnswer>
     </>
   );
 }
 
-function ReportRun({ def, api, fetchOptions }: { def: ReportDefinition; api: Api; fetchOptions: FetchFilterOptions }) {
+function ReportRun({ def, api, fetchOptions, backTo, exportsPath, viewsApi }: { def: ReportDefinition; api: Api; fetchOptions: FetchFilterOptions; backTo: string; exportsPath?: string; viewsApi: BuilderApi }) {
+  const [names, setNames] = useState<Partial<Record<PickerParam, string>>>({});
+  const [file, setFile] = useState(false);
   const s = useReportState(def);
   const fmt = useInsightFormat();
   const today = orgDayOf();
@@ -105,7 +117,8 @@ function ReportRun({ def, api, fetchOptions }: { def: ReportDefinition; api: Api
   // the answer belongs to its request: other filters, order or page dim the old one at once (useAnswer, Outdated)
   const res = useAnswer(ready && !tooLong ? () => api.run(def.code, request) : null, key);
   const serverMax = maxDaysOf(res.error);
-  const shownColumns = res.data?.columns ?? def.columns.filter((c) => (s.columns ?? def.defaultColumns).includes(c.key));
+  const table = tableOf(def, s.groupKey);
+  const shownColumns = res.data?.columns ?? table.columns.filter((c) => (s.columns ?? table.defaultColumns).includes(c.key));
   const f: CellFormat = { date: fmt.date, dateTime: fmt.dateTime, currency: res.data?.currency };
   const labelOfFilter = useCallback(
     (k: string) => {
@@ -119,8 +132,33 @@ function ReportRun({ def, api, fetchOptions }: { def: ReportDefinition; api: Api
     [def.filters],
   );
 
+  // P11-C84: without the field, my permissions allow no file of this report
+  const mayFile = Boolean(exportsPath) && def.exportNarrower !== undefined;
+  const fileTooLong = days !== null && days > def.fileMaxDays;
+  const fileButton = mayFile ? (
+    <Button size="sm" variant="secondary" icon={FileDown} disabled={!ready} onClick={() => setFile(true)} data-testid="report-export">
+      {t('insights.export.dialog.open')}
+    </Button>
+  ) : undefined;
+  const { page: _page, pageSize: _pageSize, ...fileRequest } = request;
+  const words = [
+    ...('preset' in s.period
+      ? [{ label: t('insights.reports.period'), value: t(`insights.period.${s.period.preset}`) }]
+      : 'from' in s.period
+        ? [{ label: t('insights.reports.period'), value: t('insights.period.range', { from: fmt.date(s.period.from), to: fmt.date(s.period.to) }) }]
+        : []),
+    ...s.pickers.filter((p) => s.ids[p.param]).map((p) => ({ label: t(p.label), value: names[p.param] ?? t('insights.builder.valueUnnamed') })),
+    ...s.own.filter((x) => s.values[x.key] !== undefined).map((x) => ({ label: x.label, value: ownWords(x, s.values[x.key]) })),
+    ...(s.includeInactive ? [{ label: t('insights.reports.includeInactive'), value: t('insights.reports.yes') }] : []),
+    ...(s.q ? [{ label: t('insights.export.f.search'), value: s.q }] : []),
+  ];
+
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
+        <SavedReportView def={def} s={s} ready={ready} backTo={backTo} api={viewsApi} />
+        {fileButton}
+      </div>
       <section aria-label={t('insights.filters.title')} className="space-y-3 rounded-2xl border border-line p-4" data-testid="report-filters">
         <div className="flex flex-wrap items-end gap-3">
           <PeriodPicker value={s.period} onChange={s.setPeriod} today={today} />
@@ -143,6 +181,7 @@ function ReportRun({ def, api, fetchOptions }: { def: ReportDefinition; api: Api
                   s.setPicker(p.param, id);
                 }}
                 onChecked={(c) => onChecked(p.param, s.ids[p.param], c)}
+                onName={(n) => setNames((x) => (x[p.param] === (n ?? undefined) ? x : { ...x, [p.param]: n ?? undefined }))}
                 fetchOptions={fetchOptions}
               />
             ))}
@@ -154,11 +193,66 @@ function ReportRun({ def, api, fetchOptions }: { def: ReportDefinition; api: Api
       </section>
 
       {tooLong || serverMax !== null ? (
-        <EmptyState icon={Timer} title={tn('insights.reports.tooLong', serverMax ?? def.maxDays)} description={t('insights.reports.tooLongHint')} />
+        <EmptyState icon={Timer} title={tn('insights.reports.tooLong', serverMax ?? def.maxDays)} description={t(fileButton && !fileTooLong ? 'insights.reports.tooLongFile' : 'insights.reports.tooLongHint')} action={fileTooLong ? undefined : fileButton} />
       ) : (
-        <RunAnswer def={def} s={s} res={res} ready={ready} f={f} shownColumns={shownColumns} labelOfFilter={labelOfFilter} />
+        <RunAnswer exportAction={fileButton} def={def} s={s} res={res} ready={ready} f={f} shownColumns={shownColumns} labelOfFilter={labelOfFilter} />
+      )}
+      {file && exportsPath && (
+        <FileExportDialog
+          open
+          onClose={() => setFile(false)}
+          name={def.title}
+          subject={{ source: { report: def.code }, ...fileRequest }}
+          filterWords={words}
+          rows={res.current?.pagination.total ?? null}
+          narrower={def.exportNarrower}
+          blocked={fileTooLong ? tn('insights.export.dialog.filePeriod', def.fileMaxDays, { n: def.fileMaxDays }) : null}
+          exportsPath={exportsPath}
+        />
       )}
     </div>
+  );
+}
+
+/** The value of an own filter in words. */
+function ownWords(x: ReportFilterField, v: unknown): string {
+  if (typeof v === 'boolean') return t(v ? 'insights.reports.yes' : 'insights.reports.no');
+  if (!Array.isArray(v)) return String(v);
+  return formatList(v.map((k) => x.options?.find((o) => o.value === k)?.label ?? String(k)));
+}
+
+/** §5.4: the saved view this page was opened from, and saving what is on screen. */
+function SavedReportView({ def, s, ready, backTo, api }: { def: ReportDefinition; s: ReportState; ready: boolean; backTo: string; api: BuilderApi }) {
+  const [search] = useSearchParams();
+  const navigate = useNavigate();
+  const id = search.get('view');
+  const got = useAsync(id ? () => api.view(id) : null, [id]);
+  // a view of another report, or one that is gone, is not named here; the report itself stays as it is
+  const view = id && got.data?.id === id && got.data.report === def.code ? got.data : null;
+  const query = standardQueryOf(runRequestOf(s));
+  const of = (q: unknown) => {
+    const p = new URLSearchParams(searchOfStandardView(q));
+    p.sort();
+    return p.toString();
+  };
+  const open = (v: { id: string; query: unknown }) => void navigate(`${backTo}/view/${encodeURIComponent(def.code)}?${searchOfStandardView(v.query ?? query, v.id)}`, { replace: v.id === id });
+  if (id && got.loading && !got.data) return null;
+  return (
+    <span className="flex flex-wrap items-center gap-2" data-testid="report-view">
+      {view && <span className="text-sm font-semibold text-ink-1">{view.name}</span>}
+      <ViewActions
+        view={view}
+        current={ready && !s.groupKey ? { source: 'STANDARD', report: def.code, query } : null}
+        dirty={Boolean(view) && of(view!.query) !== of(query)}
+        defaultName={def.title}
+        api={api}
+        onView={(v) => {
+          if (v.id === id) got.reload();
+          else open(v);
+        }}
+        onDeleted={() => void navigate(`${backTo}?tab=mine`)}
+      />
+    </span>
   );
 }
 
@@ -209,7 +303,10 @@ function RunAnswer({
   f,
   shownColumns,
   labelOfFilter,
+  exportAction,
 }: {
+  /** Too slow for the page: the way to a file. */
+  exportAction?: ReactNode;
   def: ReportDefinition;
   s: ReportState;
   res: { data: ReportResult | undefined; stale: boolean; error: unknown; loading: boolean; reload: () => void };
@@ -246,7 +343,7 @@ function RunAnswer({
   const a = res.data;
   // a page past the end (rows gone since the address was made): said so, with the way to the last page
   const pastEnd = !!a && a.rows.length === 0 && a.pagination.total > 0 && a.pagination.page > 1;
-  const helpOf = (key: string) => shownColumns.find((c) => c.key === key)?.helpText ?? def.columns.find((c) => c.key === key)?.helpText ?? null;
+  const helpOf = (key: string) => shownColumns.find((c) => c.key === key)?.helpText ?? tableOf(def, s.groupKey).columns.find((c) => c.key === key)?.helpText ?? null;
   const rows: Row[] = a
     ? [
         ...a.rows,
@@ -281,7 +378,7 @@ function RunAnswer({
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2">
       <SearchInput value={q} onChange={setQ} placeholder={t('insights.reports.searchRows')} className="w-full sm:w-64" />
-      <ColumnChooser def={def} chosen={s.columns} onChange={s.setColumns} />
+      <ColumnChooser def={tableOf(def, s.groupKey)} chosen={s.columns} onChange={s.setColumns} />
       {s.groupKey && (
         <Button size="sm" variant="ghost" icon={Undo2} onClick={() => s.setGroup(null)}>
           {t('insights.reports.backToGroups')}
@@ -337,7 +434,7 @@ function RunAnswer({
     );
   if (lost) return <EmptyState icon={FileQuestion} title={t('insights.reports.choiceGone')} description={t('insights.reports.choiceGoneHint')} />;
   return (
-    <InsightAnswer loading={res.loading && !a} error={res.error} onRetry={res.reload} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
+    <InsightAnswer loading={res.loading && !a} error={res.error} onRetry={res.reload} exportAction={exportAction} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
       {a && (
         <div className="space-y-4">
           <Outdated stale={res.stale} className="space-y-4" testId="report-answer">
@@ -501,7 +598,7 @@ function ReportChart({ a, f }: { a: ReportResult; f: CellFormat }) {
 }
 
 /** Which columns the run asks for; none chosen = the report's default columns. */
-function ColumnChooser({ def, chosen, onChange }: { def: ReportDefinition; chosen: string[] | null; onChange: (cols: string[] | null) => void }) {
+function ColumnChooser({ def, chosen, onChange }: { def: Pick<ReportDefinition, 'columns' | 'defaultColumns'>; chosen: string[] | null; onChange: (cols: string[] | null) => void }) {
   const current = chosen ?? def.defaultColumns;
   const toggle = (k: string) => {
     const next = current.includes(k) ? current.filter((x) => x !== k) : def.columns.map((c) => c.key).filter((x) => x === k || current.includes(x));

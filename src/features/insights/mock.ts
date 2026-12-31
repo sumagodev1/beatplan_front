@@ -18,6 +18,7 @@ import type { SeedFormula, SeedMeasure } from './kpiSeedTypes';
 import { installFiguresMock } from './figuresMock';
 import { installCalendarMock } from './calendar/calendarMock';
 import { installReportsMock } from './reports/reportsMock';
+import { installBuilderMock } from './builder/builderMock';
 import { installDashboardsMock } from './dashboards/dashboardsMock';
 
 type Formula = SeedFormula;
@@ -364,6 +365,8 @@ export function installInsightsMock(server: MockServer, auth: InsightsMockAuth, 
 
   installFiguresMock(server, auth);
   installCalendarMock(server, auth);
+  // before `/reports/:code`
+  installBuilderMock(server, auth, options);
   installReportsMock(server, auth);
   installDashboardsMock(server, auth);
   server

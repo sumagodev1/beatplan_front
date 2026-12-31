@@ -9,7 +9,7 @@ import { t, type MessageKey } from '@/i18n';
 import { Badge } from '@/components/ui';
 import { formatFull, formatTile } from '../kpiFormat';
 import { isDecimalString } from '../decimal';
-import { codedCellSchema, columnKind, customerCellOfSchema, NO_CELL_REASONS, personCellSchema, type ReportColumn } from './schemas';
+import { codedCellSchema, columnKind, customerCellOfSchema, metersCellSchema, NO_CELL_REASONS, personCellSchema, type ReportColumn } from './schemas';
 
 export interface CellFormat {
   date: (v: string) => string;
@@ -38,6 +38,13 @@ const numberText = (v: string, kind: string, currency?: string): string | null =
       return formatFull(v, 'COUNT');
   }
 };
+
+/** Metres, or "more than …" where the server gives the organization's limit instead of the real distance (§4.2d). */
+export function metersText(value: unknown): string | null {
+  const m = metersCellSchema.safeParse(value);
+  if (!m.success || !isDecimalString(m.data.value)) return null;
+  return t(m.data.over ? 'insights.fmt.metersOver' : 'insights.fmt.meters', { value: formatFull(m.data.value, 'COUNT') });
+}
 
 /** The cell as plain text (also for the chart and for screen readers); null = nothing to show. */
 export function cellText(value: unknown, column: Pick<ReportColumn, 'type'>, f: CellFormat): string | null {
@@ -74,6 +81,8 @@ export function cellText(value: unknown, column: Pick<ReportColumn, 'type'>, f: 
       const c = customerCellOfSchema.safeParse(value);
       return c.success ? c.data.name : null;
     }
+    case 'METERS':
+      return metersText(value);
     default: {
       // TEXT and every type this web does not know yet: a string as it is, a coded value or a name by its words
       if (typeof value === 'string') return value;
@@ -87,7 +96,7 @@ export function cellText(value: unknown, column: Pick<ReportColumn, 'type'>, f: 
 }
 
 /** Numbers line up on the right. */
-export const isNumeric = (type: string) => ['COUNT', 'NUMBER', 'MONEY', 'PERCENT', 'DISTANCE', 'DURATION'].includes(columnKind(type));
+export const isNumeric = (type: string) => ['COUNT', 'NUMBER', 'MONEY', 'PERCENT', 'DISTANCE', 'DURATION', 'METERS'].includes(columnKind(type));
 
 /** One cell on screen: the value, a person with code, place of the day and "left", or the reason of an empty cell. */
 export function ReportCellView({ value, column, reason, f }: { value: unknown; column: Pick<ReportColumn, 'type'>; reason?: string; f: CellFormat }): ReactNode {

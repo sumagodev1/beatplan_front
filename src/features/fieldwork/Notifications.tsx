@@ -78,11 +78,12 @@ export function useUnreadCount(enabled: boolean): number | null {
  * productive-rule notice (§13.B1) opens the Policy Center of the organization portal — only its policy editors get it;
  * an export notice (§6.7) opens my exports.
  */
+const exportsPage = (paths: ReturnType<typeof useP9Paths>) => (paths.portal === 'ORG' ? '/org/reports/exports' : paths.portal === 'MANAGER' ? '/mgr/reports/exports' : null);
 const NOTICE_LINKS: Record<string, (paths: ReturnType<typeof useP9Paths>) => string | null> = {
   'policy.productive_rule_option': (paths) => (paths.portal === 'ORG' ? '/org/settings?tab=policies' : null),
-  // Phase 11 §6.7: an export of mine is ready or failed — my exports list (the organization portal holds it, §9).
-  'export.ready': (paths) => (paths.portal === 'ORG' ? '/org/reports/exports' : null),
-  'export.failed': (paths) => (paths.portal === 'ORG' ? '/org/reports/exports' : null),
+  // Phase 11 §6.7: an export of mine is ready or failed — my exports list (organization and team portal, §9).
+  'export.ready': exportsPage,
+  'export.failed': exportsPage,
 };
 
 /** Where a notification's link opens in this portal (the target screen re-checks permission and scope). */
@@ -156,8 +157,15 @@ export function linkTarget(n: Pick<NotificationItem, 'link'> & { templateKey?: s
           : id('planId')
             ? `/me/beat-plan/${id('planId')}`
             : '/me/beat-plan';
-    case 'targets':
-      return org ? '/org/targets' : mgr ? '/mgr/targets' : '/me/targets';
+    case 'targets': {
+      // `target.shortfall` (B10): the achievement of the person or unit the notice is about, in its period
+      const period = pick('periodId');
+      const subject = pick('subjectId');
+      const kind = p.subjectKind === 'USER' ? 'user' : p.subjectKind === 'NODE' ? 'node' : null;
+      if (paths.portal === 'EMPLOYEE') return period ? `/me/targets?period=${period}` : '/me/targets';
+      const base = org ? '/org/targets' : '/mgr/targets';
+      return period && subject && kind ? `${base}?tab=achievement&period=${period}&${kind}=${subject}` : base;
+    }
     case 'customer':
       return org ? (id('customerId') ? `/org/customers/${id('customerId')}` : '/org/customers') : null;
     case 'roles':

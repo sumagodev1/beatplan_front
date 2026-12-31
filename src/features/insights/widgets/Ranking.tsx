@@ -25,11 +25,13 @@ export interface RankingProps {
   /** How many people (5–20, §3.3). */
   length: number;
   title: string;
+  /** A line below the list, from the answer (people left out because their base is too small). */
+  note?: (a: KpiBreakdown) => string | null;
   fetchBreakdown?: (req: KpiBreakdownRequest) => Promise<KpiBreakdown>;
   testId: string;
 }
 
-export function Ranking({ code, subject, period, filters, length, title, fetchBreakdown = insightsApi.breakdown, testId }: RankingProps) {
+export function Ranking({ code, subject, period, filters, length, title, note, fetchBreakdown = insightsApi.breakdown, testId }: RankingProps) {
   const key = JSON.stringify([code, subject, period, filters ?? null, length]);
   // another question: the old ranking is dimmed and inert at once (useAnswer, Outdated)
   const res = useAnswer(
@@ -90,6 +92,7 @@ export function Ranking({ code, subject, period, filters, length, title, fetchBr
                   );
                 })}
               </ol>
+              {note?.(a) && <p className="mt-2 text-xs text-ink-2">{note(a)}</p>}
               {listSentence && (
                 <div className="mt-2" data-testid={`${testId}-hidden`}>
                   <Callout tone="info">{t('insights.hiddenPeople')}</Callout>

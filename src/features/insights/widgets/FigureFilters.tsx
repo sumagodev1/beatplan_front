@@ -7,11 +7,11 @@
  */
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { t } from '@/i18n';
+import { t, type MessageKey } from '@/i18n';
 import { insightsApi } from '../api';
 import { FilterPicker, type FetchFilterOptions } from '../FilterPicker';
 import type { ChoiceCheck } from '../states';
-import type { FilterKind, KpiFilters } from '../types';
+import type { FilterFor, FilterKind, KpiFilters } from '../types';
 
 /** The URL parameter, the request field and the option kind of each filter, in the order shown. */
 export const FIGURE_FILTERS = [
@@ -21,21 +21,23 @@ export const FIGURE_FILTERS = [
   { param: 'userId', kind: 'EMPLOYEE', label: 'insights.filters.employee' },
 ] as const satisfies readonly { param: keyof KpiFilters; kind: FilterKind; label: string }[];
 
-type Param = (typeof FIGURE_FILTERS)[number]['param'];
+/** One filter of a screen; the dashboards add the customer (dashboards/boardModel.ts). */
+export type FilterDef = { param: string; kind: FilterKind; label: MessageKey };
+const paramsOf = <F,>(f: F) => f as Partial<Record<string, string>>;
 
 /** The filters in the URL, a setter, and whether every choice from the URL has been checked. */
-export function useFigureFilters() {
+export function useFigureFilters<F extends Partial<Record<string, string>> | KpiFilters = KpiFilters>(defs: readonly FilterDef[] = FIGURE_FILTERS) {
   const [search, setSearch] = useSearchParams();
   const filters = useMemo(() => {
-    const f: KpiFilters = {};
-    for (const { param } of FIGURE_FILTERS) {
+    const f: Partial<Record<string, string>> = {};
+    for (const { param } of defs) {
       const v = search.get(param);
       if (v) f[param] = v;
     }
-    return f;
-  }, [search]);
+    return f as F;
+  }, [search, defs]);
   // which value of each filter is known to be offered: checked from the URL, or picked from the options
-  const [offered, setOffered] = useState<Partial<Record<Param, string>>>({});
+  const [offered, setOffered] = useState<Partial<Record<string, string>>>({});
   const filtersRef = useRef(filters);
   // react-router's updater gets the search of the last render: two changes in one tick build on this one instead
   const searchRef = useRef(search);
@@ -44,7 +46,7 @@ export function useFigureFilters() {
     searchRef.current = search;
   });
   const setFilter = useCallback(
-    (param: Param, id: string | null) => {
+    (param: string, id: string | null) => {
       if (id) setOffered((x) => ({ ...x, [param]: id }));
       const next = new URLSearchParams(searchRef.current);
       if (id) next.set(param, id);
@@ -55,35 +57,39 @@ export function useFigureFilters() {
     [setSearch],
   );
   // a choice from the URL counts once the picker found it offered; a removed one leaves the URL through setFilter
-  const onChecked = useCallback((param: Param, c: ChoiceCheck) => {
-    const value = filtersRef.current[param];
+  const onChecked = useCallback((param: string, c: ChoiceCheck) => {
+    const value = paramsOf(filtersRef.current)[param];
     if (c === 'kept' && value) setOffered((x) => (x[param] === value ? x : { ...x, [param]: value }));
   }, []);
-  const ready = FIGURE_FILTERS.every(({ param }) => !filters[param] || offered[param] === filters[param]);
+  const ready = defs.every(({ param }) => !paramsOf(filters)[param] || offered[param] === paramsOf(filters)[param]);
   return { filters, setFilter, ready, onChecked };
 }
 
 export interface FigureFiltersProps {
   /** The KPI codes of every card of the screen: an option is offered when one of them accepts it. */
-  codes: readonly string[];
-  state: ReturnType<typeof useFigureFilters>;
+  codes?: readonly string[];
+  /** Another screen than one of figures: its kind and key (`for=DASHBOARD&key=<template key>`, §3.3). */
+  for?: FilterFor;
+  filterKey?: string;
+  defs?: readonly FilterDef[];
+  state: { filters: object; setFilter: (param: string, id: string | null) => void; onChecked: (param: string, c: ChoiceCheck) => void };
   fetchOptions?: FetchFilterOptions;
   testId: string;
 }
 
-export function FigureFilters({ codes, state, fetchOptions = insightsApi.filterOptions, testId }: FigureFiltersProps) {
-  const key = useMemo(() => [...new Set(codes)].join(','), [codes]);
+export function FigureFilters({ codes, for: forScreen = 'KPI', filterKey, defs = FIGURE_FILTERS, state, fetchOptions = insightsApi.filterOptions, testId }: FigureFiltersProps) {
+  const key = useMemo(() => filterKey ?? [...new Set(codes)].join(','), [codes, filterKey]);
   return (
     <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid={testId} role="group" aria-label={t('insights.filters.title')}>
-      {FIGURE_FILTERS.map(({ param, kind, label }) => (
+      {defs.map(({ param, kind, label }) => (
         <FilterPicker
           key={param}
           id={`${testId}-${param}`}
           label={t(label)}
-          for="KPI"
+          for={forScreen}
           filterKey={key}
           kind={kind}
-          value={state.filters[param] ?? null}
+          value={paramsOf(state.filters)[param] ?? null}
           onChange={(id) => state.setFilter(param, id)}
           onChecked={(c) => state.onChecked(param, c)}
           fetchOptions={fetchOptions}

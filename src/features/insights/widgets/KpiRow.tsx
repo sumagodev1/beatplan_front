@@ -28,11 +28,13 @@ export interface KpiRowProps {
   compare?: boolean;
   /** Read the answer for screens that use it beyond the tiles (tests, other widgets). */
   fetchValues?: (req: Parameters<typeof insightsApi.values>[0]) => Promise<KpiValues>;
+  /** Classes of the row of tiles; default: 2 / 3 / 6 beside each other by the width of the page. */
+  tilesClass?: string;
   testId: string;
   className?: string;
 }
 
-export function KpiRow({ codes, subject, period, filters, title, compare = true, fetchValues = insightsApi.values, testId, className }: KpiRowProps) {
+export function KpiRow({ codes, subject, period, filters, title, compare = true, fetchValues = insightsApi.values, testId, className, tilesClass = 'grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6' }: KpiRowProps) {
   const fmt = useInsightFormat();
   const key = JSON.stringify([codes, subject, period, filters ?? null, compare]);
   // another question: the old tiles are dimmed and inert at once until the new ones come (useAnswer, Outdated)
@@ -74,7 +76,7 @@ export function KpiRow({ codes, subject, period, filters, title, compare = true,
         emptyTitle={t('insights.kpiRow.empty')}
         emptyHint={t('insights.kpiRow.emptyHint')}
         skeleton={
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          <div className={tilesClass}>
             {codes.map((c) => (
               <KpiTile key={c} loading />
             ))}
@@ -84,7 +86,7 @@ export function KpiRow({ codes, subject, period, filters, title, compare = true,
         {a && (
           <Outdated stale={res.stale}>
             <InsightNotes answer={a} className="mb-2" />
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            <div className={tilesClass}>
               {shown.map((v) => (
                 <KpiTile key={v.code} value={v} currency={a.currency} />
               ))}

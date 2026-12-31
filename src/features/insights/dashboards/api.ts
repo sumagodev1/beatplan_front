@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { newIdempotencyKey, type HttpClient } from '@/api';
+import { openCode } from '@/api/codes';
 import { tenantAuth } from '@/auth';
 import { kpiBreakdownSchema, kpiValueSchema, kpiValuesSchema } from '../answerSchemas';
 import { PERIOD_PRESETS } from '../types';
@@ -31,12 +32,17 @@ import {
   type WidgetDataRequest,
 } from './types';
 
+/**
+ * A code of a list that can grow. Every code passes, so one new card, alert or state never breaks a whole dashboard; the
+ * type stays the generated one, and what draws it has a fallback (cards.tsx: "This card is new", words by `hasMessage`).
+ */
+const known = <const V extends readonly string[]>(values: V) => openCode(values) as unknown as z.ZodType<V[number], V[number]>;
 const N = z.number().int();
 const preset = z.enum(PERIOD_PRESETS);
-const filter = z.enum(DASHBOARD_FILTERS);
-const size = z.enum(WIDGET_SIZES);
-const surface = z.enum(DASHBOARD_SURFACES);
-const widgetKey = z.enum(WIDGETS);
+const filter = known(DASHBOARD_FILTERS);
+const size = known(WIDGET_SIZES);
+const surface = known(DASHBOARD_SURFACES);
+const widgetKey = known(WIDGETS);
 const labels = z.object({ en: z.string().optional(), hi: z.string().optional(), mr: z.string().optional() }).loose();
 const paged = { page: N, pageSize: N, total: N };
 const who = { userId: z.string(), name: z.string(), employeeCode: z.string().nullable() };
@@ -72,7 +78,7 @@ const attendance = z
     onLeave: N,
     absent: N,
     dayOff: N,
-    list: z.array(z.object({ ...who, state: z.enum(ATTENDANCE_TODAY_STATES), checkInAt: z.string().nullable(), lateMinutes: N.nullable() }).loose()),
+    list: z.array(z.object({ ...who, state: known(ATTENDANCE_TODAY_STATES), checkInAt: z.string().nullable(), lateMinutes: N.nullable() }).loose()),
     ...paged,
   })
   .loose();
@@ -87,7 +93,7 @@ const DATA: Record<DataWidget, z.ZodType> = {
   node_comparison: kpiBreakdownSchema,
   ranking: z.intersection(kpiBreakdownSchema, z.object({ minBase: N, belowBase: N }).loose()),
   coverage: z.object({ figures: kpiValuesSchema, value: kpiValueSchema.nullable(), covered: N.nullable(), due: N.nullable(), notVisited: N.nullable() }).loose(),
-  org_counts: z.object({ items: z.array(z.object({ key: z.enum(ORG_COUNT_KEYS), value: N }).loose()) }).loose(),
+  org_counts: z.object({ items: z.array(z.object({ key: known(ORG_COUNT_KEYS), value: N }).loose()) }).loose(),
   attendance_today: attendance,
   absent_today: attendance,
   visits_today: visits,
@@ -131,8 +137,8 @@ const DATA: Record<DataWidget, z.ZodType> = {
   open_issues: z.object({ open: N, overdue: N, byState: z.array(counted) }).loose(),
   tasks_open: tasks,
   my_tasks: tasks,
-  alerts: z.object({ items: z.array(z.object({ alert: z.enum(DASHBOARD_ALERTS), count: N, windowDays: N.nullable() }).loose()) }).loose(),
-  live_map: z.object({ points: z.array(z.object({ ...who, lat: z.number(), lng: z.number(), status: z.enum(LIVE_STATUSES), lastSeenAt: z.string() }).loose()), total: N }).loose(),
+  alerts: z.object({ items: z.array(z.object({ alert: known(DASHBOARD_ALERTS), count: N, windowDays: N.nullable() }).loose()) }).loose(),
+  live_map: z.object({ points: z.array(z.object({ ...who, lat: z.number(), lng: z.number(), status: known(LIVE_STATUSES), lastSeenAt: z.string() }).loose()), total: N }).loose(),
   my_beat_today: z
     .object({
       date: z.string(),
@@ -176,11 +182,13 @@ const DATA_KEYS = Object.keys(DATA) as [DataWidget, ...DataWidget[]];
 
 /** A card's answer: the head first, then `data` by the shape its `widget` says. */
 export const widgetDataSchema: z.ZodType<WidgetData> = z
-  .object({ id: z.string(), widget: z.enum(DATA_KEYS), generatedAt: z.string(), filterIgnored: z.array(filter), data: z.unknown() })
+  .object({ id: z.string(), widget: known(DATA_KEYS), generatedAt: z.string(), filterIgnored: z.array(filter), data: z.unknown() })
   .loose()
   .superRefine((a, ctx) => {
-    const r = DATA[a.widget].safeParse(a.data);
-    if (!r.success) for (const issue of r.error.issues) ctx.addIssue({ ...issue, path: ['data', ...issue.path] } as never);
+    // a card of a later server: its data has no shape here, the card says that it is not known yet
+    const shape = Object.hasOwn(DATA, a.widget) ? DATA[a.widget as DataWidget] : undefined;
+    const r = shape?.safeParse(a.data);
+    if (r && !r.success) for (const issue of r.error.issues) ctx.addIssue({ ...issue, path: ['data', ...issue.path] } as never);
   }) as unknown as z.ZodType<WidgetData>;
 
 export const mobileDashboardSchema: z.ZodType<MobileDashboard> = z
@@ -232,7 +240,7 @@ export const templateSchema: z.ZodType<DashboardTemplate> = z
             z
               .object({
                 key: z.string(),
-                type: z.enum(CONFIG_FIELD_TYPES),
+                type: known(CONFIG_FIELD_TYPES),
                 labels,
                 options: z.array(z.string()).optional(),
                 min: N.optional(),

@@ -116,7 +116,7 @@ export const ORG_ROUTES: ScreenRoute[] = [
   { path: 'reports/exports', title: 'insights.nav.exports', Component: lazyRetry(() => import('@/features/insights/exports/ExportsPage')), navKey: 'org-exports', live: true },
   { path: 'calendar', title: 'insights.nav.calendar', Component: lazyRetry(() => import('@/features/insights/calendar/CalendarPage').then((m) => ({ default: m.OrgCalendarPage }))), navKey: 'org-calendar-view', live: true },
   { path: 'map', title: 'insights.nav.map', Component: lazyRetry(() => import('@/features/insights/calendar/MapPage').then((m) => ({ default: m.OrgMapPage }))), navKey: 'org-map', live: true },
-  { path: 'settings/dashboards', title: 'insights.nav.dashboards', Component: lazyRetry(() => import('@/features/insights/NotAvailableYet')), navKey: 'org-dashboards', live: true },
+  { path: 'settings/dashboards', title: 'insights.nav.dashboards', Component: lazyRetry(() => import('@/features/insights/settings/DashboardSettings')), navKey: 'org-dashboards', live: true },
   { path: 'settings/kpis', title: 'insights.nav.kpis', Component: lazyRetry(() => import('@/features/insights/settings/KpiSettings')), navKey: 'org-kpis', live: true },
   { path: 'notifications', title: 'route.org.notifications', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.NotificationCentrePage }))), navKey: 'org-notifications', live: true },
   { path: 'notifications/settings', title: 'p9.nav.notifySettings', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.NotificationSettingsPage }))), navKey: 'org-notification-templates', live: true },

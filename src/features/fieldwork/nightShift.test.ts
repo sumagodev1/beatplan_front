@@ -1,0 +1,29 @@
+/** P11-B182 / P11-M130: on which date the times of an attendance correction lie. */
+import { describe, expect, it } from 'vitest';
+import { orgLocalToInstant } from '@/lib/time';
+import { correctionDates } from './nightShift';
+
+const date = '2026-12-30';
+const next = '2026-12-31';
+const night = { start: '22:00', end: '06:00' };
+const day = { start: '09:30', end: '18:30' };
+describe('correctionDates', () => {
+  it('a night shift: in the evening, out the next morning', () => expect(correctionDates({ date, shift: night, inAt: '22:00', outAt: '06:00' })).toEqual({ in: date, out: next }));
+  it('a check-in after midnight of a night shift lies on the next day, and so does its check-out', () =>
+    expect(correctionDates({ date, shift: night, inAt: '00:20', outAt: '06:00' })).toEqual({ in: next, out: next }));
+  it('a day shift stays on its date', () => expect(correctionDates({ date, shift: day, inAt: '09:30', outAt: '18:30' })).toEqual({ in: date, out: date }));
+  it('an early check-in before a day shift stays on its date', () => expect(correctionDates({ date, shift: day, inAt: '00:20', outAt: '18:30' })).toEqual({ in: date, out: date }));
+  it('without a shift (a day off): only a check-out not later than the check-in goes over midnight', () => {
+    expect(correctionDates({ date, shift: null, inAt: '21:00', outAt: '03:00' })).toEqual({ in: date, out: next });
+    expect(correctionDates({ date, inAt: '00:20', outAt: '03:00' })).toEqual({ in: date, out: date });
+  });
+  it('only the check-out is missing: judged by the check-in the day has', () => {
+    expect(correctionDates({ date, shift: night, ownCheckInAt: orgLocalToInstant(date, '21:50'), inAt: '', outAt: '05:30' }).out).toBe(next);
+    expect(correctionDates({ date, shift: night, ownCheckInAt: orgLocalToInstant(next, '00:20'), inAt: '', outAt: '05:30' }).out).toBe(next);
+    expect(correctionDates({ date, shift: day, ownCheckInAt: orgLocalToInstant(date, '09:31'), inAt: '', outAt: '18:30' }).out).toBe(date);
+    expect(correctionDates({ date, shift: night, ownCheckInAt: null, inAt: '', outAt: '05:30' }).out).toBe(next);
+  });
+  it('the work of that date began in its morning: a time before the end of the shift is that morning', () =>
+    expect(correctionDates({ date, shift: night, ownCheckInAt: orgLocalToInstant(date, '01:00'), inAt: '00:30', outAt: '05:00' })).toEqual({ in: date, out: date }));
+  it('empty times stay on the date', () => expect(correctionDates({ date, shift: night, inAt: '', outAt: '' })).toEqual({ in: date, out: date }));
+});

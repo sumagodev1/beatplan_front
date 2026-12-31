@@ -8,6 +8,8 @@ export const enP11 = {
   'p11.place.hiddenField': 'Not filled in, or not shown to you',
   'p11.vis.distanceAbout': 'about {distance}',
   'p11.vis.distanceOver': 'more than {distance}',
+  // P11-B182: a night shift belongs to the day on which it began
+  'p11.att.nextDay': 'Next day, {date}',
   // P11-K75 (B5): visits moved to another day and rejected unplanned visits
   'p11.vis.moved': 'Moved to another day',
   'p11.vis.rejected': 'and {n} rejected, not counted',

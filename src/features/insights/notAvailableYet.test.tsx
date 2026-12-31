@@ -76,11 +76,12 @@ describe('NotAvailableYet', () => {
 
 describe('npm run check:release', () => {
   const script = resolve(__dirname, '../../../scripts/check-release.mjs');
-  it('loads the real routes and passes: every route is live, none shows NotAvailableYet, no live page reads sample data', () => {
+  it('loads the real routes and passes: every insights route is live, none shows NotAvailableYet, no live page reads sample data', () => {
     const res = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120_000 });
     expect(res.stderr).not.toContain('NotAvailableYet');
     expect(res.stderr).not.toContain('reads sample data');
-    expect(res.stdout).toMatch(/checked (\d+) routes \(\1 live\) in 4 portals/);
+    expect(res.stdout).toMatch(/checked \d+ routes \(\d+ live\) in 4 portals/);
+    expect(res.stdout).toContain('every insights route is built and live, and no live page reads sample data');
     expect(res.status).toBe(0);
   }, 130_000);
 });

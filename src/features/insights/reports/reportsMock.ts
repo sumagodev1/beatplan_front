@@ -482,6 +482,7 @@ function run(c: Caller, code: string, body: unknown) {
   return {
     code: r.code,
     title: r.title,
+    subject: 'PERSON' as const,
     period: days,
     currency: mockOrgCoreTenant(c.tenantId).settings.currency ?? 'INR',
     columns: shown.map(column),

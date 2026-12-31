@@ -18,6 +18,7 @@ import {
   savedViewListSchema,
   savedViewResultSchema,
   savedViewSchema,
+  shareRolesSchema,
   valuesSchema,
   type BuilderDataset,
   type BuilderQueryRequest,
@@ -29,6 +30,7 @@ import {
   type SavedViewCreate,
   type SavedViewResult,
   type SavedViewUpdate,
+  type ShareRole,
 } from './schemas';
 
 const enc = encodeURIComponent;
@@ -45,6 +47,8 @@ export function builderApiFor(client: () => HttpClient) {
 
     /** My views, the system views and those shared with me, of what I may open now (without their queries). */
     views: async (): Promise<SavedView[]> => (await client().get('/reports/views', { schema: savedViewListSchema })).data.views,
+    /** The roles I may share a view with (P11-B201); needs `report.view.share`, not the list of roles. */
+    shareRoles: async (): Promise<ShareRole[]> => (await client().get('/reports/views/share-roles', { schema: shareRolesSchema })).data.roles,
     view: async (id: string): Promise<SavedView> => (await client().get(`/reports/views/${enc(id)}`, { schema: savedViewSchema })).data,
     createView: async (body: SavedViewCreate, operationId: string): Promise<SavedView> =>
       (await client().post('/reports/views', body, { schema: savedViewSchema, idempotencyKey: operationId })).data,

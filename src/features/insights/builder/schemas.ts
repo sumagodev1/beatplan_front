@@ -148,6 +148,9 @@ export const savedViewSchema = z
   .loose();
 export type SavedView = z.infer<typeof savedViewSchema>;
 export const savedViewListSchema = z.object({ views: z.array(savedViewSchema) }).loose();
+/** The roles a view may be shared with (P11-B201): id and name of the active ones, for a holder of `report.view.share`. */
+export const shareRolesSchema = z.object({ roles: z.array(z.object({ id: z.string(), name: z.string() }).loose()) }).loose();
+export type ShareRole = z.infer<typeof shareRolesSchema>['roles'][number];
 export const savedViewCopiedSchema = z.object({ view: savedViewSchema, dropped: z.array(z.string()) }).loose();
 export type SavedViewCopied = z.infer<typeof savedViewCopiedSchema>;
 export const savedViewDeletedSchema = z.object({ id: z.string(), deleted: z.literal(true) }).loose();

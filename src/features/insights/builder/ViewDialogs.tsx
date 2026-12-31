@@ -2,35 +2,29 @@
  * Phase 11 §5.4 (W5): saving, naming, sharing and deleting a view.
  *
  * - A shared view shares the question, never the answer: everybody runs it with their own access — the dialog says so.
- * - Shared with everybody who may open reports, or with chosen roles. The list of roles needs `role.record.view`; without
- *   it the dialog offers "everybody" only and says why.
+ * - Shared with everybody who may open reports, or with chosen roles: those the server offers for sharing
+ *   (`GET /reports/views/share-roles`, P11-B201), so nobody needs access to the roles themselves. A role of the view that
+ *   is no longer offered (switched off or removed) is said, and goes when the sharing is saved.
  * - 409 DUPLICATE (a view of mine has this name) is said at the name; 409 CONFLICT (changed meanwhile) in words.
  */
 import { useState } from 'react';
 import { Save, Share2, Trash2 } from 'lucide-react';
 import { ApiError } from '@/api';
 import { useAsync } from '@/auth/hooks';
-import { usePerms } from '@/hooks';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { Button, Callout, Dialog, Field, Input, MultiSelect, Radio } from '@/components/ui';
-import { rbacApi } from '@/features/rbac/api';
 import { ActionError, FormErrors } from '@/features/platform/ui';
-import { BUILDER_LIMITS, type SavedView, type ViewShare } from './schemas';
+import { builderApi, type BuilderApi } from './api';
+import { BUILDER_LIMITS, type SavedView, type ShareRole, type ViewShare } from './schemas';
 
 /** 409 DUPLICATE names the field in a list; the dialog says it at the name. */
 export const isDuplicateName = (e: unknown) => e instanceof ApiError && e.code === 'DUPLICATE';
 
-function useRoles(on: boolean) {
-  const may = usePerms().has('role.record.view');
-  const roles = useAsync(on && may ? () => rbacApi.roles() : null, [on, may]);
-  return { may, roles };
-}
-
-/** `byRole`: chosen roles are meant, also while none is chosen yet (without a role a shared view is everybody's). */
-function ShareFields({ value, byRole, onChange }: { value: ViewShare; byRole: boolean; onChange: (v: ViewShare, byRole: boolean) => void }) {
+type Loaded<T> = Pick<ReturnType<typeof useAsync<T>>, 'data' | 'error' | 'loading' | 'reload'>;
+/** `gone`: how many roles of the view are not offered any more. `byRole`: chosen roles are meant, also while none is chosen yet (without a role a shared view is everybody's). */
+function ShareFields({ value, byRole, roles, gone, onChange }: { value: ViewShare; byRole: boolean; roles: Loaded<ShareRole[]>; gone: number; onChange: (v: ViewShare, byRole: boolean) => void }) {
   const shared = value.visibility === 'SHARED';
-  const { may, roles } = useRoles(shared);
-  const options = (roles.data ?? []).filter((r) => r.status === 'ACTIVE').map((r) => ({ value: r.id, label: r.name }));
+  const options = (roles.data ?? []).map((r) => ({ value: r.id, label: r.name }));
   return (
     <fieldset className="space-y-2">
       <legend className="mb-1 text-sm font-medium text-ink">{t('insights.views.who')}</legend>
@@ -45,18 +39,21 @@ function ShareFields({ value, byRole, onChange }: { value: ViewShare; byRole: bo
         <Radio
           name="view-visibility"
           checked={shared && byRole}
-          disabled={!may}
           onChange={() => onChange({ visibility: 'SHARED', roleIds: value.roleIds }, true)}
           label={t('insights.views.someRoles')}
-          description={may ? undefined : t('insights.views.rolesClosed')}
         />
       </div>
-      {shared && byRole && (
-        <Field label={t('insights.views.roles')} path="share.roleIds">
+      {shared && byRole && roles.data?.length === 0 && (
+        <p className="text-xs text-ink-2" data-testid="view-no-roles">
+          {t('insights.views.noRoles')}
+        </p>
+      )}
+      {shared && byRole && roles.data?.length !== 0 && (
+        <Field label={t('insights.views.roles')} path="share.roleIds" hint={gone ? tn('insights.views.rolesGone', gone) : undefined}>
           <MultiSelect options={options} value={value.roleIds} onChange={(roleIds) => onChange({ visibility: 'SHARED', roleIds }, true)} placeholder={roles.loading ? t('common.loading') : t('insights.builder.choose')} />
         </Field>
       )}
-      {roles.error ? (
+      {shared && byRole && roles.error && !roles.data ? (
         <p role="alert" className="text-xs text-red-700">
           {t('insights.filter.error')}{' '}
           <Button size="xs" variant="ghost" onClick={roles.reload}>
@@ -75,11 +72,12 @@ export interface SaveViewDialogProps {
   view?: SavedView;
   canShare: boolean;
   defaultName?: string;
+  api?: Pick<BuilderApi, 'shareRoles'>;
   /** Resolves when saved; the dialog closes then. */
   onSave: (v: { name: string; share?: ViewShare }) => Promise<void>;
 }
 
-export function SaveViewDialog({ onClose, mode, view, canShare, defaultName = '', onSave }: SaveViewDialogProps) {
+export function SaveViewDialog({ onClose, mode, view, canShare, defaultName = '', api = builderApi, onSave }: SaveViewDialogProps) {
   const [name, setName] = useState(mode === 'NEW' ? defaultName : (view?.name ?? ''));
   const [share, setShare] = useState<ViewShare>({ visibility: view?.visibility === 'SHARED' && mode === 'SHARE' ? 'SHARED' : 'PRIVATE', roleIds: mode === 'SHARE' ? (view?.roleIds ?? []) : [] });
   const [byRole, setByRole] = useState(share.roleIds.length > 0);
@@ -89,15 +87,19 @@ export function SaveViewDialog({ onClose, mode, view, canShare, defaultName = ''
   const withName = mode !== 'SHARE';
   const withShare = mode === 'SHARE' || (mode === 'NEW' && canShare);
   const nameError = withName && tried && !name.trim() ? t('err.field.REQUIRED') : isDuplicateName(error) ? t('insights.views.duplicate') : null;
+  const asksRoles = withShare && byRole;
+  const roles = useAsync(asksRoles ? () => api.shareRoles() : null, [asksRoles]);
+  // the server refuses a role that is not in use any more, and nobody could take it out here: it is said and left out
+  const offered = roles.data ? share.roleIds.filter((id) => roles.data!.some((r) => r.id === id)) : share.roleIds;
   // "chosen roles" without a role would share with everybody: not sent
-  const rolesMissing = withShare && byRole && share.roleIds.length === 0;
+  const rolesMissing = asksRoles && offered.length === 0;
   const save = async () => {
     setTried(true);
     if ((withName && !name.trim()) || rolesMissing) return;
     setBusy(true);
     setError(null);
     try {
-      await onSave({ name: name.trim(), ...(withShare ? { share } : {}) });
+      await onSave({ name: name.trim(), ...(withShare ? { share: byRole ? { ...share, roleIds: offered } : share } : {}) });
       onClose();
     } catch (e) {
       setError(e);
@@ -139,6 +141,8 @@ export function SaveViewDialog({ onClose, mode, view, canShare, defaultName = ''
             <ShareFields
               value={share}
               byRole={byRole}
+              roles={roles}
+              gone={share.roleIds.length - offered.length}
               onChange={(v, roles) => {
                 setShare(v);
                 setByRole(roles);

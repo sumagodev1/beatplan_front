@@ -106,6 +106,7 @@ export function ViewActions({ view, current, dirty = false, defaultName, onView,
       {dialog === 'NEW' && current && (
         <SaveViewDialog
           mode="NEW"
+          api={api}
           canShare={mayShare}
           defaultName={defaultName}
           onClose={() => setDialog(null)}
@@ -120,6 +121,7 @@ export function ViewActions({ view, current, dirty = false, defaultName, onView,
       {view && (dialog === 'RENAME' || dialog === 'SHARE') && (
         <SaveViewDialog
           mode={dialog}
+          api={api}
           view={view}
           canShare={mayShare}
           onClose={() => setDialog(null)}

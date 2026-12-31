@@ -15,7 +15,7 @@ import { ApiError, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { uuid } from '@/lib/utils';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
-import { authzOf, mockRolesOf, mockVisibleUsers } from '@/features/rbac/mock';
+import { authzOf, mockLiveRoles, mockRolesOf, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockMasterValues } from '@/features/studio/mock';
 import { mockCustomerExport, mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { mockKpiViews } from '../mock';
@@ -524,10 +524,11 @@ function readable(c: Caller, v: MView): { query: Record<string, unknown>; withhe
   const shown = withoutClosed(all, closed, (k) => d.fields.find((x) => x.key === k)?.label ?? k);
   return { query: shown.query as unknown as Record<string, unknown>, withheld: [...withheld, ...shown.dropped], restricted: withheld.length > 0 };
 }
+const sharesAll = (c: Caller) => authzOf(c.tenantId, c.userId).scopesByPermission['report.view.share']?.dataScope === 'ORG';
 /** The owner; of a shared view also who may share for the whole organization (views.service.ts `canEdit`). */
 const maySave = (c: Caller, v: MView) => {
   if (v.ownerId === null || !writes(c)) return false;
-  return v.ownerId === c.userId || (v.visibility === 'SHARED' && authzOf(c.tenantId, c.userId).scopesByPermission['report.view.share']?.dataScope === 'ORG');
+  return v.ownerId === c.userId || (v.visibility === 'SHARED' && sharesAll(c));
 };
 /** `asked`: the answer to reading a view; an answer to a change says nothing of what is withheld (always false). */
 function viewOf(c: Caller, v: MView, full: boolean, asked = true) {
@@ -544,7 +545,8 @@ function viewOf(c: Caller, v: MView, full: boolean, asked = true) {
     owner: { id: v.ownerId, name: v.ownerId ? (person(c.tenantId, v.ownerId)?.name ?? '—') : 'System' },
     mine,
     visibility: v.visibility,
-    roleIds: mine ? v.roleIds : [],
+    // which roles see a view is for the owner and for those who manage sharing
+    roleIds: mine || sharesAll(c) ? v.roleIds : [],
     system: v.ownerId === null,
     canEdit: maySave(c, v),
     canShare: maySave(c, v) && p.has('report.view.share'),
@@ -622,6 +624,11 @@ export function installBuilderMock(server: MockServer, auth: { tenantCaller(req:
       ensureSystem(c.tenantId);
       const list = views.filter((v) => v.tenantId === c.tenantId && !v.deleted && mayOpen(c, v));
       return { views: list.sort((a, b) => Number(b.ownerId === null) - Number(a.ownerId === null) || a.name.localeCompare(b.name)).map((v) => viewOf(c, v, false)) };
+    })
+    // before `:id`, which would take this address
+    .on('GET', '/reports/views/share-roles', (req) => {
+      const c = caller(req, 'report.view.share');
+      return { roles: mockLiveRoles(c.tenantId).map((r) => ({ id: r.id, name: r.name })).sort((a, b) => a.name.localeCompare(b.name)) };
     })
     .on('GET', '/reports/views/:id', (req) => {
       const c = caller(req);

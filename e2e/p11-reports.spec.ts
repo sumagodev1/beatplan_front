@@ -26,6 +26,12 @@ test('build a report, save it as a view, open it from “My views” and export 
 
   await page.getByTestId('view-save-new').click();
   await page.getByTestId('view-name').fill('Names and status');
+  // shared with one of the roles the server offers for sharing, by keyboard
+  await page.getByRole('radio', { name: 'People with certain roles' }).check();
+  await page.getByRole('button', { name: 'Choose' }).press('Enter');
+  const role = page.getByRole('option').first();
+  await role.press('Enter');
+  await expect(role).toHaveAttribute('aria-selected', 'true');
   await clean(page);
   await page.getByTestId('view-save').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

@@ -210,6 +210,19 @@ describe('saved views', () => {
     }
   });
 
+  it('the roles for sharing need the right to share, not the list of roles; chosen roles open it to their people', async () => {
+    const roles = await api.shareRoles();
+    expect(roles.length).toBeGreaterThan(1);
+    expect(Object.keys(roles[0]!).sort()).toEqual(['id', 'name']);
+    const id = addMockView({ tenantId: T, ownerId: admin, name: 'For managers', query: COUNT_BY_STATUS, visibility: 'PRIVATE' });
+    const theirs = getWs(T).employees.find((e) => e.id === manager)!.roleIds;
+    const role = roles.find((r) => theirs.includes(r.id))!;
+    expect((await api.updateView(id, { version: 1, share: { visibility: 'SHARED', roleIds: [role.id] } })).roleIds).toEqual([role.id]);
+    as(manager);
+    expect((await api.view(id)).name).toBe('For managers');
+    expect((await error(api.shareRoles())).status).toBe(authzOf(T, manager).permissions.includes('report.view.share') ? 200 : 403);
+  });
+
   it('an old version is refused; a private view of another person does not exist for me', async () => {
     const id = addMockView({ tenantId: T, ownerId: admin, name: 'Mine', query: COUNT_BY_STATUS, visibility: 'PRIVATE' });
     await api.updateView(id, { version: 1, name: 'Mine 2' });

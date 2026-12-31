@@ -52,6 +52,9 @@ export default function BuilderPage({ api = builderApi, exportsPath = '/org/repo
   const saved = view.data?.id === viewId ? view.data : undefined;
   // deleted or taken away while my unsaved work stays on screen: its name goes
   const [gone, setGone] = useState<string | null>(null);
+  // renamed here: the answer to the change has the new name, the view as read has the old one
+  const [named, setNamed] = useState<SavedView | null>(null);
+  const viewName = named && saved && named.id === saved.id && named.version > saved.version ? named.name : saved?.name;
   const wanted = viewId ? (saved ? (queryOfView(saved.query)?.dataset ?? null) : null) : dataKey;
   const data = useAsync(wanted ? () => api.dataset(wanted) : null, [wanted]);
   const start = (key: string) => setSearch(key ? { data: key } : {});
@@ -60,7 +63,7 @@ export default function BuilderPage({ api = builderApi, exportsPath = '/org/repo
       icon={BarChart3}
       title={t('route.org.reports.builder')}
       description={t('insights.builder.description')}
-      breadcrumbs={[{ label: t('insights.reports.title'), to: '/org/reports' }, { label: (gone === viewId ? undefined : saved?.name) ?? t('route.org.reports.builder') }]}
+      breadcrumbs={[{ label: t('insights.reports.title'), to: '/org/reports' }, { label: (gone === viewId ? undefined : viewName) ?? t('route.org.reports.builder') }]}
     />
   );
   const ready = data.data && data.data.key === wanted ? data.data : null;
@@ -92,6 +95,7 @@ export default function BuilderPage({ api = builderApi, exportsPath = '/org/repo
             onNewer={() => setRound(round + 1)}
             onStale={view.reload}
             onGone={() => setGone(viewId)}
+            onSaved={setNamed}
             datasets={list.data ?? []}
             d={ready}
             saved={saved ?? null}
@@ -123,7 +127,7 @@ function DataPicker({ datasets, value, onChange }: { datasets: readonly { key: s
   );
 }
 
-function Builder({ datasets, d, saved, onNewer, onStale, onGone, onDataset, api, exportsPath }: { datasets: readonly { key: string; label: string; kind: string }[]; d: BuilderDataset; saved: SavedView | null; onNewer: () => void; onStale: () => void; onGone: () => void; onDataset: (k: string) => void; api: BuilderApi; exportsPath: string }) {
+function Builder({ datasets, d, saved, onNewer, onStale, onGone, onSaved, onDataset, api, exportsPath }: { datasets: readonly { key: string; label: string; kind: string }[]; d: BuilderDataset; saved: SavedView | null; onNewer: () => void; onStale: () => void; onGone: () => void; onSaved: (v: SavedView) => void; onDataset: (k: string) => void; api: BuilderApi; exportsPath: string }) {
   const perms = usePerms();
   const navigate = useNavigate();
   const today = orgDayOf();
@@ -200,6 +204,7 @@ function Builder({ datasets, d, saved, onNewer, onStale, onGone, onDataset, api,
                     if (savedQuery) setBase(savedQuery as ReportQuery);
                     // the answer to a change does not say what is withheld from me: that was read with the view
                     setView({ ...v, withheld: view.withheld });
+                    onSaved(v);
                     return;
                   }
                   setLeaveTo(`/org/reports/builder?view=${encodeURIComponent(v.id)}`);

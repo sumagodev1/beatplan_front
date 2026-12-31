@@ -4,13 +4,14 @@
  * server stays the judge (cancel of a finished job → 409, download → EXPORT_NOT_READY / EXPORT_EXPIRED /
  * EXPORT_SCOPE_CHANGED); these rules only decide what is offered.
  *
- * "Waiting on a busy database" (BUSY) is shown only when the job says so (`waiting: 'DATABASE_BUSY'`); the web never
- * guesses it from a row count that does not move.
+ * "Waiting on a busy database" (BUSY, `waiting: 'DATABASE_BUSY'`) and "the figures are still being prepared" (BUILDING,
+ * `waiting: 'REPORT_BUILDING'`; the server makes the file again every few minutes and gives up after 12 hours) are shown
+ * only when the job says so; the web never guesses it from a row count that does not move.
  */
 import { EXPORT_FORMATS, EXPORT_STATUSES, type ExportFormat, type ExportJob, type ExportList, type ExportOptions, type ExportStatus } from './schemas';
 
 /** UNKNOWN: a state this web does not know yet; the job stays in the list, nothing is offered for it. */
-export type ExportStage = 'UNKNOWN' | 'QUEUED' | 'RUNNING' | 'BUSY' | 'READY' | 'EXPIRED' | 'FAILED' | 'CANCELLED';
+export type ExportStage = 'UNKNOWN' | 'QUEUED' | 'RUNNING' | 'BUSY' | 'BUILDING' | 'READY' | 'EXPIRED' | 'FAILED' | 'CANCELLED';
 
 /** §13.B7b 5: ask the list again every 3 to 5 s while a job waits or runs; every 30 s otherwise (§9). */
 export const POLL_ACTIVE_MS = 3_000;
@@ -26,6 +27,7 @@ export const knownFormats = (list: ExportOptions['formats']) => list.filter((f):
 export function stageOf(j: ExportJob, now: number): ExportStage {
   if (expired(j, now)) return 'EXPIRED';
   if (isActive(j) && j.waiting === 'DATABASE_BUSY') return 'BUSY';
+  if (isActive(j) && j.waiting === 'REPORT_BUILDING') return 'BUILDING';
   return isStatus(j.status) ? j.status : 'UNKNOWN';
 }
 

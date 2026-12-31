@@ -10,7 +10,9 @@
 import { ApiError, mockPage, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
 import { uuid } from '@/lib/utils';
-import { mockEnabledModules, mockFeatureOn, mockLimit } from '@/features/platform/mock';
+import { mockEnabledModules, mockFeatureOn, mockLimit, toCsv } from '@/features/platform/mock';
+import { mockQueryFile, mockViewQuestion } from '../builder/builderMock';
+import { mockReportFile } from '../reports/reportsMock';
 import { authzOf } from '@/features/rbac/mock';
 import { mockCustomerExport } from '@/features/orgcore/mock';
 import { mockNotify } from '@/features/fieldwork/mock';
@@ -48,8 +50,10 @@ interface MJob {
   id: string;
   tenantId: string;
   userId: string;
-  source: { list: string };
-  filters: Record<string, string>;
+  source: ExportJob['source'];
+  filters: Record<string, unknown>;
+  /** Mock only: the whole request of a file of a report, a view or a question (a repeat asks it again). */
+  body?: Record<string, unknown>;
   info: { label: string; value: string }[];
   title: string;
   format: ExportFormat;
@@ -82,7 +86,7 @@ let nowFn = () => Date.now();
 const err = (code: string, message: string, status: number, details?: unknown) => new ApiError({ code, message, status, details });
 const iso = (ms: number) => new Date(ms).toISOString();
 const view = (j: MJob): ExportJob => {
-  const { tenantId: _t, userId: _u, hold: _h, scopeChanged: _s, csv: _c, ...rest } = j;
+  const { tenantId: _t, userId: _u, hold: _h, scopeChanged: _s, csv: _c, body: _b, ...rest } = j;
   return rest;
 };
 
@@ -132,8 +136,26 @@ function advance(j: MJob, now: number) {
   }
 }
 
+type MFile = { title: string; count: number; csv: () => string };
+/** The file of a report, a saved view or a question of the builder: its rows, as the person may see them now. */
+function fileOf(c: Caller, body: Record<string, unknown>): MFile {
+  const source = (body.source ?? {}) as { report?: string; view?: string; query?: unknown };
+  const { source: _s, format: _f, locale: _l, ...run } = body;
+  const made = (x: { title: string; count: number; header: string[]; rows: unknown[][] }, title = x.title): MFile => ({
+    title,
+    count: x.count,
+    csv: () => toCsv(x.header, x.rows.map((r) => Object.fromEntries(x.header.map((h, i) => [h, r[i]])))),
+  });
+  if (source.report) return made(mockReportFile(c, source.report, run));
+  if (source.view) {
+    const v = mockViewQuestion(c, source.view);
+    return made(v.report ? mockReportFile(c, v.report, v.query) : mockQueryFile(c, v.query), v.name);
+  }
+  return made(mockQueryFile(c, source.query));
+}
+
 function finish(j: MJob, now: number) {
-  const file = mockCustomerExport(j.tenantId, j.userId, new URLSearchParams(j.filters));
+  const file = j.body ? fileOf(j, j.body) : mockCustomerExport(j.tenantId, j.userId, new URLSearchParams(j.filters as Record<string, string>));
   j.csv = file.csv();
   j.status = 'READY';
   j.rows = file.count;
@@ -150,10 +172,11 @@ function mine(c: Caller, id: string, now: number): MJob {
   return j;
 }
 
-function create(c: Caller, filters: Record<string, string>, format: ExportFormat, title: string, now: number): MJob {
+function create(c: Caller, filters: Record<string, unknown>, format: ExportFormat, title: string, now: number, body?: Record<string, unknown>): MJob {
   if (!mockFeatureOn(c.tenantId, 'data_export')) throw err('FEATURE_NOT_INCLUDED', 'Exports are not included in your plan', 403, { key: 'data_export' });
-  if (!lists(c).includes('CUSTOMERS')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { missing: ['customer.record.export'] });
-  const total = mockCustomerExport(c.tenantId, c.userId, new URLSearchParams(filters)).count;
+  if (!body && !lists(c).includes('CUSTOMERS')) throw err('FORBIDDEN', 'You do not have access to this function', 403, { missing: ['customer.record.export'] });
+  const file = body ? fileOf(c, body) : null;
+  const total = file ? file.count : mockCustomerExport(c.tenantId, c.userId, new URLSearchParams(filters as Record<string, string>)).count;
   const max = maxRowsOf(format);
   if (total > max) throw err('VALIDATION_FAILED', `The export has ${total} rows`, 400, { reason: 'TOO_MANY_ROWS', total, max });
   for (const j of jobs) if (j.tenantId === c.tenantId) advance(j, now);
@@ -167,10 +190,11 @@ function create(c: Caller, filters: Record<string, string>, format: ExportFormat
     id: uuid(),
     tenantId: c.tenantId,
     userId: c.userId,
-    source: { list: 'CUSTOMERS' },
+    source: (body?.source as ExportJob['source']) ?? { list: 'CUSTOMERS' },
     filters,
-    info: Object.entries(filters).map(([label, value]) => ({ label, value })),
-    title,
+    ...(body ? { body } : {}),
+    info: body ? [] : Object.entries(filters).map(([label, value]) => ({ label, value: String(value) })),
+    title: file?.title ?? title,
     format,
     locale: 'en',
     status: 'QUEUED',
@@ -181,7 +205,7 @@ function create(c: Caller, filters: Record<string, string>, format: ExportFormat
     totalEstimated: false,
     orderApplied: total > 50_000 ? 'DEFAULT' : 'REQUESTED',
     sizeBytes: null,
-    fileName: `customers-${iso(now).slice(0, 10)}.${format === 'XLSX' ? 'xlsx' : format === 'PDF' ? 'pdf' : 'csv'}`,
+    fileName: `${file ? file.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'customers'}-${iso(now).slice(0, 10)}.${format === 'XLSX' ? 'xlsx' : format === 'PDF' ? 'pdf' : 'csv'}`,
     canRepeat: true,
     createdAt: iso(now),
     startedAt: null,
@@ -222,6 +246,16 @@ export function installExportsMock(server: MockServer, auth: { tenantCaller(req:
     .on('POST', '/reports/exports', (req) => {
       const c = caller(req);
       const b = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const source = (b.source && typeof b.source === 'object' ? b.source : {}) as Record<string, unknown>;
+      const kinds = Object.keys(source);
+      if (kinds.length === 1 && ['report', 'view', 'query'].includes(kinds[0]!)) {
+        // P11-B181: a view and a question carry their own filters
+        const allowed = kinds[0] === 'report' ? ['source', 'filters', 'columns', 'sort', 'q', 'groupKey', 'format', 'locale'] : ['source', 'format', 'locale'];
+        const more = Object.keys(b).filter((k) => !allowed.includes(k));
+        if (more.length) throw err('VALIDATION_FAILED', 'Request validation failed', 400, more.map((path) => ({ path, code: 'UNKNOWN_FIELD' })));
+        if (!['CSV', 'XLSX', 'PDF'].includes(String(b.format))) throw err('VALIDATION_FAILED', 'Request validation failed', 400, [{ path: 'format', code: 'REQUIRED' }]);
+        return view(create(c, (b.filters ?? {}) as Record<string, unknown>, b.format as ExportFormat, '', nowFn(), b));
+      }
       const extra = Object.keys(b).filter((k) => !['source', 'filters', 'format', 'locale'].includes(k));
       const f = (b.filters ?? {}) as Record<string, unknown>;
       const badFilter = Object.keys(f).filter((k) => !FILTER_KEYS.includes(k));
@@ -266,7 +300,7 @@ export function installExportsMock(server: MockServer, auth: { tenantCaller(req:
       const j = mine(c, req.params.id, now);
       if (j.status === 'EXPIRED') throw err('EXPORT_EXPIRED', 'This file is no longer available. Please create it again', 410, { reason: j.reason ?? 'EXPIRED' });
       if (j.status !== 'READY' || !j.csv) throw err('EXPORT_NOT_READY', 'The file is not ready', 409, { status: j.status });
-      if (j.scopeChanged || !lists(c).includes('CUSTOMERS')) {
+      if (j.scopeChanged || (!j.body && !lists(c).includes('CUSTOMERS'))) {
         Object.assign(j, { status: 'EXPIRED', reason: 'SCOPE_CHANGED', scopeChanged: false });
         delete j.csv;
         save();
@@ -279,7 +313,7 @@ export function installExportsMock(server: MockServer, auth: { tenantCaller(req:
       const c = caller(req);
       const j = mine(c, req.params.id, now);
       if (!j.canRepeat) throw err('NOT_FOUND', 'There is no such export', 404);
-      return view(create(c, j.filters, j.format, j.title, now));
+      return view(create(c, j.filters, j.format, j.title, now, j.body));
     });
 }
 

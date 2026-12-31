@@ -160,8 +160,16 @@ describe('the builder', () => {
     fireEvent.click(screen.getByTestId('view-save'));
     expect(await screen.findByText('You already have a view with this name.')).toBeTruthy();
     fireEvent.change(screen.getByTestId('view-name'), { target: { value: 'Names only' } });
+    // never, not even for a moment, the question whether unsaved work may be lost
+    await waitFor(() => expect(screen.queryByTestId('unsaved-leave')).toBeNull());
+    let blocked = 0;
+    const stop = router.subscribe((x) => {
+      blocked += [...x.blockers.values()].filter((b) => b.state === 'blocked').length;
+    });
     fireEvent.click(screen.getByTestId('view-save'));
     await waitFor(() => expect(router.state.location.search).toContain('view='));
+    stop();
+    expect(blocked).toBe(0);
     expect(screen.queryByTestId('unsaved-leave')).toBeNull();
     expect((await api.views()).filter((v) => v.mine).map((v) => v.name)).toEqual(['My customers', 'Names only']);
   });

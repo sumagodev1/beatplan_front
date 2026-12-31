@@ -11,7 +11,7 @@
  *   the question of the last answer.
  * - States: loading, no permission, module off, nothing to build on, error with Retry, busy (429), too slow (503).
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { ArrowDown, ArrowUp, BarChart3, Database, FileDown, Plus, X } from 'lucide-react';
 import { ApiError } from '@/api';
@@ -127,8 +127,9 @@ function Builder({ datasets, d, saved, onDataset, api, exportsPath }: { datasets
   const [tried, setTried] = useState(false);
   const [asked, setAsked] = useState<{ query: ReportQuery; page: number; pageSize: 25 | 50 | 100 } | null>(null);
   const [file, setFile] = useState(false);
-  // a view just saved leaves the page unguarded for its own address
-  const [leaving, setLeaving] = useState(false);
+  // a view just saved (or deleted) leaves for its own address without the question about unsaved work: the guard learns
+  // first that nothing is lost, and only then the page goes on (going at once showed the question for a moment)
+  const [leaveTo, setLeaveTo] = useState<string | null>(null);
 
   const change = (next: ReportQuery) => setQ(tidy(next, d));
   const request = useMemo(() => requestOf(q, d), [q, d]);
@@ -143,7 +144,10 @@ function Builder({ datasets, d, saved, onDataset, api, exportsPath }: { datasets
   const ok = Object.keys(problems).length === 0;
   const said = (path: string) => (tried && problems[path] ? t(problems[path]) : undefined);
   const dirty = JSON.stringify(request) !== JSON.stringify(requestOf(base, d));
-  const guard = useUnsavedGuard(dirty && !leaving);
+  const guard = useUnsavedGuard(dirty && leaveTo === null);
+  useEffect(() => {
+    if (leaveTo !== null) void navigate(leaveTo);
+  }, [leaveTo, navigate]);
 
   const question = asked ? JSON.stringify(asked) : '';
   const res = useAnswer(asked ? () => api.query(asked) : null, question);
@@ -188,13 +192,9 @@ function Builder({ datasets, d, saved, onDataset, api, exportsPath }: { datasets
                     setView(v);
                     return;
                   }
-                  setLeaving(true);
-                  void navigate(`/org/reports/builder?view=${encodeURIComponent(v.id)}`);
+                  setLeaveTo(`/org/reports/builder?view=${encodeURIComponent(v.id)}`);
                 }}
-                onDeleted={() => {
-                  setLeaving(true);
-                  void navigate('/org/reports?tab=mine');
-                }}
+                onDeleted={() => setLeaveTo('/org/reports?tab=mine')}
               />
             </div>
           </div>

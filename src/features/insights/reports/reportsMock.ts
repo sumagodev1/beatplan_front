@@ -10,7 +10,8 @@
  *
  * Like the figures mock it never makes up a number (DECISIONS_LOG P11-W85): the rows are the visible people (and days)
  * with their names, codes and places; every measured cell and total is empty with reason BUILDING; the tiles are the
- * report's KPIs with `value: null, reason: "BUILDING"`; there is no chart.
+ * report's KPIs with `value: null, reason: "BUILDING"`; there is no chart. The reports from RPT-08 on exist only while a
+ * test asks for the server's recorded answers (../recorded).
  */
 import { ApiError, type MockRequest, type MockServer } from '@/api';
 import { addDays, daysBetween } from '@/lib/time';
@@ -23,7 +24,8 @@ import { mockFiles } from '../exports/mockFiles';
 import { presetDays } from '../period';
 import { checkFigureFilters, mockReportFilterOptions } from '../filtersMock';
 import { PERIOD_PRESETS, type FilterKind, type KpiValue, type Period, type PeriodPreset } from '../types';
-import type { ReportSettingsRequest } from './schemas';
+import type { ReportRunRequest, ReportSettingsRequest } from './schemas';
+import { nearestRun, recordedAnswers, type RecordedReport } from '../recorded';
 
 type Caller = { tenantId: string; userId: string };
 type ColType = 'TEXT' | 'COUNT' | 'NUMBER' | 'MONEY' | 'PERCENT' | 'DISTANCE' | 'DURATION' | 'DATE' | 'DATETIME' | 'BOOLEAN' | 'LABEL' | 'LABELS' | 'PERSON';
@@ -529,15 +531,28 @@ function mockReportFile(c: Caller, code: string, body: Record<string, unknown>):
   return { title: first.title, count: rows.length, header: first.columns.map((x) => x.label), rows: rows.map((r) => first.columns.map((x) => text((r.cells as Record<string, unknown>)[x.key]) ?? '')) };
 }
 
+/** A report this mock does not have itself, while a test asked for the server's recorded answers. */
+async function recorded(code: string): Promise<RecordedReport | undefined> {
+  if (MOCK_REPORTS.some((r) => r.code === code)) return undefined;
+  return (await recordedAnswers())?.reports.find((r) => r.definition.code === code);
+}
+
 export function installReportsMock(server: MockServer, auth: { tenantCaller(req: MockRequest): Caller }) {
   mockFiles.report = mockReportFile;
   server
-    .on('GET', '/reports', (req) => {
+    .on('GET', '/reports', async (req) => {
       const c = auth.tenantCaller(req);
       const v = viewerOf(c);
-      return { reports: MOCK_REPORTS.filter((r) => !settingsOf(c.tenantId, r.code).hidden && !refusal(r, v)).map(head), views: [] };
+      const more = ((await recordedAnswers())?.reports ?? []).filter((r) => !MOCK_REPORTS.some((x) => x.code === r.definition.code));
+      return {
+        reports: [
+          ...MOCK_REPORTS.filter((r) => !settingsOf(c.tenantId, r.code).hidden && !refusal(r, v)).map(head),
+          ...more.map(({ definition: d }) => ({ code: d.code, title: d.title, description: d.description, group: d.group })),
+        ],
+        views: [],
+      };
     })
-    .on('GET', '/reports/:code', (req) => definition(auth.tenantCaller(req), req.params.code!))
+    .on('GET', '/reports/:code', async (req) => (await recorded(req.params.code!))?.definition ?? definition(auth.tenantCaller(req), req.params.code!))
     .on('POST', '/reports/:code/run', async (req) => {
       const c = auth.tenantCaller(req);
       const busy = running.get(c.userId) ?? 0;
@@ -550,6 +565,8 @@ export function installReportsMock(server: MockServer, auth: { tenantCaller(req:
         });
       running.set(c.userId, busy + 1);
       try {
+        const real = await recorded(req.params.code!);
+        if (real) return nearestRun(real, (req.body ?? {}) as Partial<ReportRunRequest>).answer;
         return run(c, req.params.code!, req.body);
       } finally {
         running.set(c.userId, (running.get(c.userId) ?? 1) - 1);
@@ -587,8 +604,10 @@ export function installReportsMock(server: MockServer, auth: { tenantCaller(req:
 }
 
 /** `/insights/filter-options?for=REPORT&key=<code>`: the pickers of an open report (the figures mock routes it here). */
-export function reportFilterOptions(c: Caller, q: URLSearchParams) {
+export async function reportFilterOptions(c: Caller, q: URLSearchParams) {
   const code = q.get('key') ?? '';
+  const real = await recorded(code);
+  if (real) return mockReportFilterOptions({ tenantId: c.tenantId, userId: c.userId, today: mockKpiViews(c.tenantId).today, surfaces: ['visit.record.view'] }, q, real.definition.pickers as FilterKind[]);
   const { r, v } = opened(c, code);
   const { today } = mockKpiViews(c.tenantId);
   return mockReportFilterOptions({ tenantId: c.tenantId, userId: c.userId, today, surfaces: r.viewKeys.filter((k) => v.perms.has(k)) }, q, PICKERS);

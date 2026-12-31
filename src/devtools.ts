@@ -6,8 +6,10 @@ import { usePlatform } from '@/store/platform';
 import { personasOf, switchTenant } from '@/hooks';
 import { mockPlatformState } from '@/features/platform/mock';
 import { mockGrantToUserRoles } from '@/features/rbac/mock';
-import { mockSetMoveApprovalRule, mockSetOwnDayRule } from '@/features/planning/mock';
+import { mockSetMoveApprovalRule, mockSetOwnDayRule, mockWeekBeingClosed } from '@/features/planning/mock';
 import { mockKpiNeedsDefinition } from '@/features/insights/mock';
+import { setRecordedAnswers } from '@/features/insights/recorded';
+import { addMockView } from '@/features/insights/builder/builderMock';
 import { mockExportSet, setMockExportsConfig } from '@/features/insights/exports/mock';
 import { tenantAuth } from '@/auth';
 import { MOCK_FAULTS_KEY, mockServer } from '@/api';
@@ -98,6 +100,16 @@ export function installDevtools() {
       else saved[path] = body;
       localStorage.setItem(MOCK_FAULTS_KEY, JSON.stringify(saved));
     },
+    /** Mock only: reports the mock does not have itself are answered with what the real server answered (recorded), kept across reloads. */
+    recordedAnswers: (on = true) => setRecordedAnswers(on),
+    /** Mock only: a view somebody else shared, with fields only they may open; returns its id. */
+    sharedView(name: string, query: Record<string, unknown>, closed: string[]) {
+      const s = useSession.getState();
+      const other = getWs().employees.find((e) => e.id !== s.userId)!;
+      return addMockView({ tenantId: s.tenantId, ownerId: other.id, name, query, closed });
+    },
+    /** Mock only: the next closing of a week is answered 409 IN_PROGRESS: somebody else is closing it right now. */
+    weekBeingClosed: () => mockWeekBeingClosed(),
     /** Mock only: a KPI as the Phase 11 upgrade leaves one it could not translate (switched off, to be defined again). */
     kpiNeedsDefinition(code: string) {
       mockKpiNeedsDefinition(useSession.getState().tenantId, code);

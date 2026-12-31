@@ -284,7 +284,7 @@ export const enGuide = {
   'guide.weekClose.look.title': 'Check the figures',
   'guide.weekClose.look.body': 'One line for each person: planned, done, missed and pending.',
   'guide.weekClose.close.title': 'Close it',
-  'guide.weekClose.close.body': 'Press “{close}”. A window lists what happens. This cannot be undone.',
+  'guide.weekClose.close.body': 'Press “{close}”. A window names the week and lists what happens. This cannot be undone. If no answer comes, press again: a week is never closed twice.',
   'guide.weekClose.after.title': 'Afterwards',
   'guide.weekClose.after.body': 'The figures stay as they are now, also when something is changed later. Missed and pending work is in the next week, with its history. All closed weeks are on the tab “{closed}”.',
   'guide.report.title': 'Read a report',

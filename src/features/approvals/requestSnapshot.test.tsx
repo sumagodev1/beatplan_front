@@ -93,6 +93,25 @@ describe('request drawer', () => {
     await screen.findByTestId('ai-leave-snapshot');
     expect(screen.queryByTestId('ai-leave-expected')).toBeNull();
   });
+  it('an attendance correction: the times before and after, the reason; a time after midnight has its date', async () => {
+    open(
+      detail('attendance_correction', {
+        userId: 'u-asha',
+        date: '2026-12-28',
+        kind: 'WRONG_TIME',
+        reasonCode: 'WRONG_TIME',
+        remark: 'Phone was off',
+        original: { checkInAt: '2026-12-28T16:30:00.000Z', checkOutAt: '2026-12-28T21:30:00.000Z', statusCode: 'PRESENT', workTypeCode: null },
+        requested: { checkInAt: null, checkOutAt: '2026-12-29T00:35:00.000Z', workTypeCode: null },
+      }),
+    );
+    const snap = await screen.findByTestId('ai-correction-snapshot');
+    expect(snap).toHaveTextContent('Wrong time');
+    expect(snap).toHaveTextContent(/Check-in\s*22:00\s*Check-out/);
+    expect(snap.textContent).toMatch(/29.*2026.*03:00 → .*29.*2026.*06:05/);
+    expect(snap).toHaveTextContent('Phone was off');
+    expect(screen.queryByText(/form is not available/i)).toBeNull();
+  });
   it('a leave request the approver may not read: no figures', async () => {
     open(detail('leave_request', {}, 'HIDDEN'));
     expect(await screen.findByTestId('ai-record-hidden')).toBeInTheDocument();

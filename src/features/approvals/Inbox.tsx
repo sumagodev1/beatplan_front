@@ -34,6 +34,7 @@ import { factsBesideTitle, useFactsLine, useMasterNames, useTitleText } from './
 import { PlacesHidden } from '@/features/fieldwork/PlacesHidden';
 import { codeText, usePlanFormat } from '@/features/planning/ui';
 import { PlanLoadWarnings, loadWarningsOf } from '@/features/planning/LoadWarnings';
+import { CorrectionRequestSnapshot } from '@/features/fieldwork/CorrectionSnapshot';
 import { LeaveRequestSnapshot } from '@/features/fieldwork/LeaveSnapshot';
 
 export type InboxPortal = 'ORG' | 'MANAGER';
@@ -350,6 +351,8 @@ export function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose:
               </div>
             ) : r.entityKey === 'leave_request' ? (
               <LeaveRequestSnapshot data={r.record.data} />
+            ) : r.entityKey === 'attendance_correction' ? (
+              <CorrectionRequestSnapshot data={r.record.data} />
             ) : periodFromData(r.record.data) ? (
               <PeriodSummary data={r.record.data} />
             ) : (

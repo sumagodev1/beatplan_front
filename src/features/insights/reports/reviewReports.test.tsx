@@ -174,7 +174,10 @@ describe('W5 review: answers, order, pages, search, chart', () => {
     expect(box).toHaveValue(480);
     await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
     expect(run).toHaveBeenLastCalledWith('RPT-01', expect.objectContaining({ filters: expect.objectContaining({ min: 480 }) }));
+    expect(box).not.toHaveAttribute('aria-invalid', 'true');
     fireEvent.change(box, { target: { value: '9999' } });
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Not used. Enter a whole number from 1 to 1440.')).toBeTruthy();
     await new Promise((r) => setTimeout(r, 450));
     expect(run).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByTestId('go-back'));

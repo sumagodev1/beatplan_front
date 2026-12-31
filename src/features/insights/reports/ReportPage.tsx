@@ -256,6 +256,11 @@ function SavedReportView({ def, s, ready, backTo, api }: { def: ReportDefinition
   );
 }
 
+const inRange = (n: number, min?: number, max?: number) => Number.isInteger(n) && (min === undefined || n >= min) && (max === undefined || n <= max);
+/** A number that is not used is said so: the figures below still belong to the one before. */
+const rangeText = (min?: number, max?: number) =>
+  min !== undefined && max !== undefined ? t('insights.reports.number.range', { min, max }) : min !== undefined ? t('insights.reports.number.min', { min }) : max !== undefined ? t('insights.reports.number.max', { max }) : t('insights.reports.number.whole');
+
 /** A number is sent a moment after typing stops, like the search: each run is work for the server, and only two may run at once. */
 function NumberFilter({ id, field, value, onChange }: { id: string; field: ReportFilterField; value: number | undefined; onChange: (v: number | undefined) => void }) {
   const inUse = value === undefined ? '' : String(value);
@@ -277,25 +282,25 @@ function NumberFilter({ id, field, value, onChange }: { id: string; field: Repor
   useEffect(() => {
     const n = text === '' ? undefined : Number(text);
     if ((n === undefined ? '' : String(n)) === inUse) return;
-    if (n !== undefined && !(Number.isInteger(n) && (min === undefined || n >= min) && (max === undefined || n <= max))) return;
+    if (n !== undefined && !inRange(n, min, max)) return;
     const timer = setTimeout(() => {
       setSent(n === undefined ? '' : String(n));
       send.current(n);
     }, 350);
     return () => clearTimeout(timer);
   }, [text, inUse, min, max]);
-  return <Input id={id} type="number" inputMode="numeric" min={min} max={max} value={text} onChange={(e) => setText(e.target.value)} />;
+  const wrong = text !== '' && !inRange(Number(text), min, max);
+  return (
+    <Field label={field.label} htmlFor={id} error={wrong ? rangeText(min, max) : null}>
+      <Input id={id} type="number" inputMode="numeric" min={min} max={max} value={text} onChange={(e) => setText(e.target.value)} />
+    </Field>
+  );
 }
 
 function OwnFilter({ field, value, onChange }: { field: ReportFilterField; value: unknown; onChange: (v: string[] | number | boolean | undefined) => void }) {
   const id = `report-own-${field.key}`;
   if (field.kind === 'BOOLEAN') return <Switch checked={value === true} onChange={(on) => onChange(on || undefined)} label={field.label} size="sm" />;
-  if (field.kind === 'NUMBER')
-    return (
-      <Field label={field.label} htmlFor={id}>
-        <NumberFilter id={id} field={field} value={typeof value === 'number' ? value : undefined} onChange={onChange} />
-      </Field>
-    );
+  if (field.kind === 'NUMBER') return <NumberFilter id={id} field={field} value={typeof value === 'number' ? value : undefined} onChange={onChange} />;
   const options = (field.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   const list = Array.isArray(value) ? (value as string[]) : [];
   if (field.single)

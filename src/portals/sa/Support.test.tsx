@@ -35,6 +35,12 @@ const show = async (tenant: string) => {
   await waitFor(() => expect(within(picker()).getAllByRole('option').length).toBeGreaterThan(1));
 };
 
+// Offered once the list of the organization is here.
+const openGrant = async () => {
+  await waitFor(() => expect(screen.getByRole('button', { name: t('sa.support.grant') })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: t('sa.support.grant') }));
+};
+
 beforeEach(() => {
   vi.resetAllMocks();
   m.tenants.mockResolvedValue(pageOf([{ id: 't1', name: 'One', code: 'ONE' }, { id: 't2', name: 'Two', code: 'TWO' }]));
@@ -63,13 +69,13 @@ it('what was typed for one organization is not sent for the next one', async () 
   m.grants.mockResolvedValue(pageOf([]));
   m.grant.mockResolvedValue(g('g9', 't2'));
   await show('t1');
-  fireEvent.click(await screen.findByRole('button', { name: t('sa.support.grant') }));
+  await openGrant();
   let dialog = await screen.findByRole('dialog');
   fireEvent.change(within(dialog).getByLabelText(new RegExp(t('sa.support.ticketRef'))), { target: { value: 'ONE-17' } });
   fireEvent.change(picker(), { target: { value: 't2' } });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await waitFor(() => expect(m.grants).toHaveBeenLastCalledWith('t2', 1));
-  fireEvent.click(await screen.findByRole('button', { name: t('sa.support.grant') }));
+  await openGrant();
   dialog = await screen.findByRole('dialog');
   fireEvent.change(within(dialog).getByLabelText(new RegExp(t('p.reason'))), { target: { value: 'Help with the import' } });
   fireEvent.click(within(dialog).getByRole('button', { name: t('sa.support.grant') }));

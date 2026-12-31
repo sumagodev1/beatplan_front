@@ -27,3 +27,16 @@ it('loading the same question again keeps the answer meanwhile', async () => {
   act(() => h.result.current.reload());
   expect(h.result.current.data).toBe('a');
 });
+
+it('a choice with nothing to ask has no error of before, and an answer still on its way changes nothing', async () => {
+  const { open, ask } = later();
+  const h = renderHook(({ q }: { q: string | null }) => useAsync(q ? () => ask(q) : null, [q]), { initialProps: { q: 'A' as string | null } });
+  await act(async () => open.A!.no(new Error('no')));
+  expect(h.result.current.error).toBeTruthy();
+  h.rerender({ q: null });
+  await waitFor(() => expect(h.result.current.error).toBeNull());
+  h.rerender({ q: 'B' });
+  h.rerender({ q: null });
+  await act(async () => open.B!.ok('b'));
+  expect(h.result.current).toMatchObject({ data: undefined, error: null, loading: false });
+});

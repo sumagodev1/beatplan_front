@@ -171,6 +171,31 @@ describe('W5 review: answers, order, pages, search, chart', () => {
     expect(run).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByTestId('go-back'));
   });
+  it('a digit typed while the number before it is being sent stays; Back and forward show the number of the address', async () => {
+    const run = vi.fn(async () => answer());
+    renderPage({ definition: async () => DEF, run }, ['/org/reports/view/RPT-01?f.min=48', '/org/reports/view/RPT-01', '/org/reports/view/RPT-01?f.min=48']);
+    await screen.findByTestId('report-table');
+    const box = () => screen.getByLabelText('At least minutes');
+    expect(box()).toHaveValue(48);
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(box(), { target: { value: '60' } });
+      act(() => {
+        vi.advanceTimersByTime(360); // 60 is sent; the page has not been drawn again yet
+        fireEvent.change(box(), { target: { value: '600' } });
+      });
+      act(() => void vi.advanceTimersByTime(10));
+      expect(box()).toHaveValue(600);
+      act(() => void vi.advanceTimersByTime(400));
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() => expect(run).toHaveBeenLastCalledWith('RPT-01', expect.objectContaining({ filters: expect.objectContaining({ min: 600 }) })));
+    fireEvent.click(screen.getByTestId('go-back'));
+    await waitFor(() => expect(box()).toHaveValue(null));
+    fireEvent.click(screen.getByTestId('go-back'));
+    await waitFor(() => expect(box()).toHaveValue(48));
+  });
   it('RR3 a page past the end: not "no rows for these filters", and a way to the last page', async () => {
     const run = vi.fn(async (_c: string, x: ReportRunRequest) => (x.page! > 1 ? answer({ rows: [], pagination: { page: x.page, pageSize: 25, total: 2 } }) : answer()));
     renderPage({ definition: async () => DEF, run }, '/org/reports/view/RPT-01?page=9');

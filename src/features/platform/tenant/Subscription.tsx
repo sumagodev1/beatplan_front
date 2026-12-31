@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { ArrowRightLeft, CalendarPlus, PackagePlus, RefreshCw, Settings2, Trash2, X } from 'lucide-react';
-import { useAsync } from '@/auth/hooks';
+import { useAsync, useAsyncFor } from '@/auth/hooks';
 import { t, tn } from '@/i18n';
 import { fmtDate, fmtDateTime } from '@/lib/time';
 import { toast } from '@/store/toast';
@@ -37,7 +37,7 @@ function dayAfter(date: string): string {
 type Dialog = 'change' | 'renew' | 'extend' | 'settings' | 'assign' | 'addon' | 'cancelScheduled' | null;
 
 export function SubscriptionTab({ tenant, onChanged }: { tenant: TenantDetail; onChanged: () => void }) {
-  const view = useAsync(() => platformApi.subscription(tenant.id), [tenant.id]);
+  const view = useAsyncFor(tenant.id, () => platformApi.subscription(tenant.id));
   const plans = useAsync(() => platformApi.plans(), []);
   if (plans.data) rememberPlanNames(plans.data);
   const renewKey = useAttemptKey();

@@ -9,7 +9,7 @@ import { Link } from 'react-router';
 import { AlertTriangle, ArrowDownToLine, CheckCircle2, Combine, GitFork, Layers, ListPlus, RefreshCw, Trash2 } from 'lucide-react';
 import { ApiError } from '@/api';
 import { hasMessage, t, type MessageKey } from '@/i18n';
-import { useAsync } from '@/auth/hooks';
+import { useAsync, useAsyncFor } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, EmptyState, Field, Input, PageHeader, Segmented, Select, StepperBar, Textarea } from '@/components/ui';
 import { ActionError, ErrorState, LoadingState, Metric, useDebounced } from '@/features/platform/ui';
 import { isApiError, platformErrorView } from '@/features/platform/errors';
@@ -85,8 +85,9 @@ export function RestructureWizard() {
 
   // INSERT: the nodes of the level below the chosen one must all be regrouped.
   const belowLevel = d.op === 'INSERT_MIDDLE_LEVEL' ? active[active.findIndex((l) => l.id === d.aboveLevelId) + 1] : undefined;
-  const candidates = useAsync(belowLevel && tk ? () => loadLevel(tk, belowLevel.id) : null, [tk, belowLevel?.id]);
-  const parentsOfCandidates = useAsync(d.op === 'INSERT_MIDDLE_LEVEL' && tk && d.aboveLevelId ? () => loadLevel(tk, d.aboveLevelId) : null, [tk, d.aboveLevelId, d.op]);
+  // The groups are made from them, so only the nodes of the level chosen now count.
+  const candidates = useAsyncFor(`${tk}:${belowLevel?.id ?? ''}`, belowLevel && tk ? () => loadLevel(tk, belowLevel.id) : null);
+  const parentsOfCandidates = useAsyncFor(`${tk}:${d.op}:${d.aboveLevelId}`, d.op === 'INSERT_MIDDLE_LEVEL' && tk && d.aboveLevelId ? () => loadLevel(tk, d.aboveLevelId) : null);
   // Default grouping: one new node per upper node, holding all its children.
   useEffect(() => {
     if (d.op !== 'INSERT_MIDDLE_LEVEL' || !candidates.data || !parentsOfCandidates.data || d.grouping.length) return;

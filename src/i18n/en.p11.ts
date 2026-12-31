@@ -871,7 +871,7 @@ export const enP11 = {
   'insights.reports.reason.SCOPE': 'Only people you can’t see here had a value',
   'insights.reports.reason.BUILDING': 'Still being calculated',
   'insights.reports.reason.RETENTION': 'Older than the organization keeps',
-  'insights.reports.reason.NO_BASE': 'Nothing to calculate from',
+  'insights.reports.reason.NO_BASE': 'Nothing to count yet',
   'insights.reports.reason.WHOLE_MONTHS': 'Set for whole months only',
   'insights.reports.reason.PARTIAL': 'Some people in this target can’t be seen by you',
   'insights.reports.reason.NOT_OPEN': 'You can’t see the figures of this target',

@@ -578,6 +578,8 @@ export const recordWorkflowViewSchema = z.object({
   pendingApprovalRequestId: nstr,
   available: z.array(availableTransitionSchema),
   history: z.array(transitionLogSchema),
+  /** §4.2d (P11-B192): a place in the evidence of a step is left out, because I may not see where that person was. */
+  positionsHidden: z.literal(true).optional(),
 });
 export type RecordWorkflowView = z.infer<typeof recordWorkflowViewSchema>;
 

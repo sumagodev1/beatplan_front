@@ -314,7 +314,7 @@ export const enGuide = {
   'guide.builder.run.title': 'Look at it',
   'guide.builder.run.body': 'Press “{run}”. Nothing is calculated before that. After a change, press it again.',
   'guide.builder.save.title': 'Keep it',
-  'guide.builder.save.body': 'Press “{save}”. After that you can share it: with everybody who opens reports, or only with the roles that you choose. Everyone sees only the lines they may see themselves. If a shared report has parts that you can’t see, you can only save it as a new one of your own.',
+  'guide.builder.save.body': 'Press “{save}”. After that you can share it: with everybody who opens reports, or only with the roles that you choose. Everyone sees only the lines they may see themselves. If a shared report has parts that you can’t see, you can only save it as a new one of your own. If somebody else changed it while you had it open, you are told, and nothing of theirs is replaced.',
   'guide.builder.export.title': 'As a file',
   'guide.builder.export.body': 'Once the result is there, press “{export}”.',
   'guide.dashboards.title': 'Set up the dashboards',

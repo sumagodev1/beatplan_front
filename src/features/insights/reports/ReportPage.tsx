@@ -32,6 +32,7 @@ import { detailReason } from '@/features/platform/errors';
 import { insightsApi } from '../api';
 import { builderApi, type BuilderApi } from '../builder/api';
 import { searchOfStandardView, standardQueryOf } from '../builder/standardView';
+import type { SavedView } from '../builder/schemas';
 import { ViewActions } from '../builder/ViewActions';
 import { FileExportDialog } from '../exports/FileExportDialog';
 import { FilterPicker, type FetchFilterOptions } from '../FilterPicker';
@@ -236,7 +237,12 @@ function SavedReportView({ def, s, ready, backTo, api }: { def: ReportDefinition
   const id = search.get('view');
   const got = useAsync(id ? () => api.view(id) : null, [id]);
   // a view of another report, or one that is gone, is not named here; the report itself stays as it is
-  const view = id && got.data?.id === id && got.data.report === def.code ? got.data : null;
+  const loaded = id && got.data?.id === id && got.data.report === def.code ? got.data : null;
+  // the view as first loaded stays until I save, rename or share it: every load again in the background may bring what
+  // somebody else saved meanwhile, and saving mine over that silently would take it away (their version is asked for)
+  const [kept, setKept] = useState<SavedView | null>(null);
+  if (loaded && kept?.id !== id) setKept(loaded);
+  const view = kept && kept.id === id && kept.report === def.code ? kept : null;
   const query = standardQueryOf(runRequestOf(s));
   const of = (q: unknown) => {
     const p = new URLSearchParams(searchOfStandardView(q));
@@ -246,7 +252,28 @@ function SavedReportView({ def, s, ready, backTo, api }: { def: ReportDefinition
   const open = (v: { id: string; query: unknown }) => void navigate(`${backTo}/view/${encodeURIComponent(def.code)}?${searchOfStandardView(v.query ?? query, v.id)}`, { replace: v.id === id });
   if (id && got.loading && !got.data) return null;
   return (
-    <span className="flex flex-wrap items-center gap-2" data-testid="report-view">
+    <div className="flex flex-wrap items-center gap-2" data-testid="report-view">
+      {view && loaded && loaded.version > view.version && (
+        <Callout
+          tone="warning"
+          className="w-full"
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setKept(loaded);
+                open(loaded);
+              }}
+              data-testid="report-view-load-newer"
+            >
+              {t('insights.dash.loadNewer')}
+            </Button>
+          }
+        >
+          <span data-testid="report-view-newer">{t('insights.builder.newer')}</span>
+        </Callout>
+      )}
       {view && <span className="text-sm font-semibold text-ink-1">{view.name}</span>}
       <ViewActions
         view={view}
@@ -255,12 +282,13 @@ function SavedReportView({ def, s, ready, backTo, api }: { def: ReportDefinition
         defaultName={def.title}
         api={api}
         onView={(v) => {
-          if (v.id === id) got.reload();
+          // the answer to a change does not say what is withheld from me: that was read with the view
+          if (v.id === id) setKept({ ...v, withheld: view?.withheld ?? v.withheld });
           else open(v);
         }}
         onDeleted={() => void navigate(`${backTo}?tab=mine`)}
       />
-    </span>
+    </div>
   );
 }
 

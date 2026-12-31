@@ -370,7 +370,7 @@ export const enGuide = {
   'guide.correction.title': 'Correct my attendance',
   'guide.correction.about': 'Forgot to check in or out? Ask for a correction.',
   'guide.correction.month.title': 'Check your month',
-  'guide.correction.month.body': 'Look for days with a missing or wrong time. You mark attendance itself on the phone.',
+  'guide.correction.month.body': 'Look for days with a missing or wrong time. You mark attendance itself on the phone. When you take leave for half a day and don’t work the other half, that day counts as ½ on leave and ½ absent.',
   'guide.correction.open.title': 'Ask for a correction',
   'guide.correction.open.body': 'Press “{add}”. “{day}” in a row does the same for that day.',
   'guide.correction.what.title': 'Which day, and what is wrong?',

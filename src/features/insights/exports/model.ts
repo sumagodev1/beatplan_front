@@ -7,9 +7,10 @@
  * "Waiting on a busy database" (BUSY) is shown only when the job says so (`waiting: 'DATABASE_BUSY'`); the web never
  * guesses it from a row count that does not move.
  */
-import type { ExportJob, ExportList, ExportOptions } from './schemas';
+import { EXPORT_FORMATS, EXPORT_STATUSES, type ExportFormat, type ExportJob, type ExportList, type ExportOptions, type ExportStatus } from './schemas';
 
-export type ExportStage = 'QUEUED' | 'RUNNING' | 'BUSY' | 'READY' | 'EXPIRED' | 'FAILED' | 'CANCELLED';
+/** UNKNOWN: a state this web does not know yet; the job stays in the list, nothing is offered for it. */
+export type ExportStage = 'UNKNOWN' | 'QUEUED' | 'RUNNING' | 'BUSY' | 'READY' | 'EXPIRED' | 'FAILED' | 'CANCELLED';
 
 /** §13.B7b 5: ask the list again every 3 to 5 s while a job waits or runs; every 30 s otherwise (§9). */
 export const POLL_ACTIVE_MS = 3_000;
@@ -18,10 +19,14 @@ export const POLL_IDLE_MS = 30_000;
 const expired = (j: Pick<ExportJob, 'status' | 'expiresAt'>, now: number) => j.status === 'READY' && j.expiresAt !== null && Date.parse(j.expiresAt) <= now;
 export const isActive = (j: Pick<ExportJob, 'status'>) => j.status === 'QUEUED' || j.status === 'RUNNING';
 
+const isStatus = (s: string): s is ExportStatus => (EXPORT_STATUSES as readonly string[]).includes(s);
+/** The formats of the options that this web can offer (a later one is not offered until it is known here). */
+export const knownFormats = (list: ExportOptions['formats']) => list.filter((f): f is typeof f & { format: ExportFormat } => (EXPORT_FORMATS as readonly string[]).includes(f.format));
+
 export function stageOf(j: ExportJob, now: number): ExportStage {
   if (expired(j, now)) return 'EXPIRED';
   if (isActive(j) && j.waiting === 'DATABASE_BUSY') return 'BUSY';
-  return j.status;
+  return isStatus(j.status) ? j.status : 'UNKNOWN';
 }
 
 export const pollDelay = (jobs: readonly Pick<ExportJob, 'status'>[]) => (jobs.some(isActive) ? POLL_ACTIVE_MS : POLL_IDLE_MS);
@@ -42,7 +47,7 @@ export function progressOf(j: Pick<ExportJob, 'rows' | 'totalRows' | 'totalEstim
 }
 
 export function actionsOf(j: ExportJob, now: number): { cancel: boolean; download: boolean; repeat: boolean } {
-  return { cancel: isActive(j), download: j.status === 'READY' && !expired(j, now), repeat: !isActive(j) && j.canRepeat };
+  return { cancel: isActive(j), download: j.status === 'READY' && !expired(j, now), repeat: isStatus(j.status) && !isActive(j) && j.canRepeat };
 }
 
 export interface Quota {

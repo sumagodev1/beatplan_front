@@ -110,6 +110,9 @@ export const enP8 = {
   'p8.unit.CURRENCY': 'Amount',
   'p8.unit.COUNT': 'Count',
   'p8.unit.PERCENT': 'Percent',
+  // P11-B191: a type whose KPI counts kilometres or minutes as they are (the phone's insights.unit.*)
+  'p8.unit.DISTANCE': 'km',
+  'p8.unit.DURATION': 'min',
   'p8.agg.SUM': 'Split among the levels below',
   'p8.agg.AVG': 'Same goal at every level',
   'p8.blocked.HOLIDAY': 'Holiday',

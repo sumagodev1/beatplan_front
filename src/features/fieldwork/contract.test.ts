@@ -289,6 +289,9 @@ function enumOf(schema: z.ZodType | undefined, el = false): string[] | null {
   for (let i = 0; cur?._def && i < 12; i++) {
     const d = cur._def as { type?: string; innerType?: unknown; in?: unknown; element?: unknown; entries?: Record<string, string> };
     if (d.type === 'enum') return Object.values(d.entries ?? {}).map(String);
+    // openCode: takes every code, and names the ones this web has words for
+    const known = (cur as unknown as z.ZodType).meta?.()?.known;
+    if (Array.isArray(known)) return known.map(String);
     if (d.type === 'array') {
       if (el) return null;
       cur = d.element as typeof cur;

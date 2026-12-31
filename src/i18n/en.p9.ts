@@ -204,6 +204,8 @@ export const enP9 = {
   'p9.access.EXPORT': 'Exported locations',
   'p9.access.DAY_DETAIL': 'Viewed an attendance day',
   'p9.access.VISIT_DETAIL': 'Opened a visit',
+  // B6d (P11-C83): a place inside the answers of a form, a task or a claim was shown to somebody else
+  'p9.access.FORM_ANSWER': 'Saw a location in form answers',
   'p9.loginChannel.WEB': 'Web',
   'p9.loginChannel.MOBILE': 'Phone',
   // codes: visits

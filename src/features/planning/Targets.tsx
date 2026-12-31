@@ -155,10 +155,10 @@ export function MyTargetsPage() {
   if (!p.targetView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'target.record.view' } }} />;
   const cols: Column<TargetAchievement>[] = [
     { key: 'type', header: t('p8.targets.type'), cell: (r) => <span className="font-medium text-ink-1">{labelOf(r.type.labels, r.typeCode)}</span> },
-    { key: 'target', header: t('p8.kpi.target'), align: 'right', cell: (r) => fmt.unit(r.target, r.type.unit) },
+    { key: 'target', header: t('p8.kpi.target'), align: 'right', cell: (r) => fmt.figure(r, 'target', r.type.unit) },
     { key: 'planned', header: t('p8.kpi.planned'), align: 'right', hideBelow: 'md', cell: (r) => <PlannedValue kpi={r} unit={r.type.unit} /> },
-    { key: 'actual', header: t('p8.kpi.actual'), align: 'right', cell: (r) => fmt.unit(r.actual, r.type.unit) },
-    { key: 'gap', header: t('p8.kpi.gap'), align: 'right', hideBelow: 'sm', cell: (r) => fmt.unit(r.gap, r.type.unit) },
+    { key: 'actual', header: t('p8.kpi.actual'), align: 'right', cell: (r) => fmt.figure(r, 'actual', r.type.unit) },
+    { key: 'gap', header: t('p8.kpi.gap'), align: 'right', hideBelow: 'sm', cell: (r) => fmt.figure(r, 'gap', r.type.unit) },
     { key: 'ach', header: t('p8.kpi.achievement'), align: 'right', cell: (r) => <AchievementValue kpi={r} /> },
   ];
   return (
@@ -708,10 +708,10 @@ function Achievement({ periodId }: { periodId: string }) {
   const res = useAsync(() => targetsApi.achievement({ periodId, nodeId: node.id ?? undefined }), [periodId, node.id]);
   const cols: Column<TargetAchievement>[] = [
     { key: 'type', header: t('p8.targets.type'), cell: (r) => <span className="font-medium text-ink-1">{labelOf(r.type.labels, r.typeCode)}</span> },
-    { key: 'target', header: t('p8.kpi.target'), align: 'right', cell: (r) => fmt.unit(r.target, r.type.unit) },
+    { key: 'target', header: t('p8.kpi.target'), align: 'right', cell: (r) => fmt.figure(r, 'target', r.type.unit) },
     { key: 'planned', header: t('p8.kpi.planned'), align: 'right', cell: (r) => <PlannedValue kpi={r} unit={r.type.unit} /> },
-    { key: 'actual', header: t('p8.kpi.actual'), align: 'right', cell: (r) => fmt.unit(r.actual, r.type.unit) },
-    { key: 'gap', header: t('p8.kpi.gap'), align: 'right', cell: (r) => fmt.unit(r.gap, r.type.unit) },
+    { key: 'actual', header: t('p8.kpi.actual'), align: 'right', cell: (r) => fmt.figure(r, 'actual', r.type.unit) },
+    { key: 'gap', header: t('p8.kpi.gap'), align: 'right', cell: (r) => fmt.figure(r, 'gap', r.type.unit) },
     { key: 'ach', header: t('p8.kpi.achievement'), align: 'right', cell: (r) => <AchievementValue kpi={r} /> },
   ];
   return (

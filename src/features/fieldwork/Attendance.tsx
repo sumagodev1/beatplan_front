@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CalendarCheck, CalendarClock, ClipboardList, Clock3, Download, FilePlus2, LayoutDashboard } from 'lucide-react';
+import { placeOf } from '@/api/codes';
 import { t, tn, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { addDays, orgDayOf, orgHHmm, orgLocalToInstant } from '@/lib/time';
@@ -186,7 +187,7 @@ export function TodayPanel() {
                 cell: (r) => (
                   <Badge tone={r.state === 'CHECKED_IN' ? 'green' : r.state === 'ABSENT' ? 'red' : r.state === 'NOT_STARTED' ? 'amber' : 'neutral'}>{codeWord('personState', r.state)}</Badge>
                 ),
-                sortValue: (r) => PERSON_STATES.indexOf(r.state),
+                sortValue: (r) => placeOf(PERSON_STATES, r.state),
               },
               { key: 'in', header: t('p9.att.checkIn'), cell: (r) => fmt.time(r.checkInAt), sortValue: (r) => r.checkInAt ?? '' },
               { key: 'late', header: t('p9.att.late'), cell: (r) => (r.lateMinutes ? fmt.minutes(r.lateMinutes) : '—'), hideBelow: 'sm' },

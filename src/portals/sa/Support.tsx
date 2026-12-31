@@ -23,7 +23,8 @@ export default function SupportPage() {
       {tenantId && (
         <div className="space-y-4">
           <Overview key={`${tenantId}:${version}`} tenantId={tenantId} />
-          <SupportPanel tenantId={tenantId} onChanged={() => setVersion((v) => v + 1)} />
+          {/* Its own panel for each organization: no dialog, ticket or grant of the one before. */}
+          <SupportPanel key={tenantId} tenantId={tenantId} onChanged={() => setVersion((v) => v + 1)} />
         </div>
       )}
     </>

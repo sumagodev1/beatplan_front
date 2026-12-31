@@ -345,6 +345,12 @@ const hasPath = (method: string, path: string) => Boolean(doc.paths[`/api/v1${pa
 /** Landed: any component (or, for a module without components, any path) is on the server. */
 const landed = (m: Module) => (m.pairs.length ? m.pairs.some(([n]) => Boolean(all[n])) : m.calls.some(([mt, p]) => hasPath(mt, p)));
 
+/**
+ * Fields added in Phase 11 that a server of before does not send: the visits pages must open there too (P11-K75), so the
+ * web reads them as "not moved" / "not counted". Exactly these places; everywhere else a required field stays required.
+ */
+const READ_FROM_OLDER_SERVERS = new Set(['VisitRow.moved', 'VisitDetail.moved', 'VisitSummary.rejected']);
+
 describe.skipIf(!available)('Phase 9 web ↔ backend contract (docs/openapi.json, landed modules)', () => {
   it('reports which Phase 9 modules have landed', () => {
     // Informational: a module joins the strict checks below as soon as the backend publishes it.
@@ -364,7 +370,7 @@ describe.skipIf(!available)('Phase 9 web ↔ backend contract (docs/openapi.json
           const required = (s.required ?? []).filter((k) => !deref(s.properties?.[k] ?? {}).nullable && !(s.properties?.[k] && Object.keys(s.properties[k]).length === 0));
           const shape = shapeOf(schema);
           const lenient = new Set(['customData', 'flags', 'history']);
-          expect(required.filter((k) => !lenient.has(k) && shape[k]?.safeParse(undefined).success)).toEqual([]);
+          expect(required.filter((k) => !lenient.has(k) && !READ_FROM_OLDER_SERVERS.has(`${name}.${k}`) && shape[k]?.safeParse(undefined).success)).toEqual([]);
         });
         it.each(m.pairs)('%s: every enum the web declares has exactly the server values (and a server enum is an enum on the web)', (name, schema) => {
           const props = deref(all[name]).properties ?? {};

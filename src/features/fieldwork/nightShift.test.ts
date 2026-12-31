@@ -31,5 +31,11 @@ describe('correctionDates', () => {
   });
   it('the work of that date began in its morning: a time before the end of the shift is that morning', () =>
     expect(correctionDates({ date, shift: night, ownCheckInAt: orgLocalToInstant(date, '01:00'), inAt: '00:30', outAt: '05:00' })).toEqual({ in: date, out: date }));
+  it('a shift from midnight, came at 23:50 the evening before: the server has that work on the evening’s date, and the check-out on the next', () => {
+    const early = { start: '00:00', end: '08:00' };
+    expect(correctionDates({ date, shift: early, ownCheckInAt: orgLocalToInstant(date, '23:50'), inAt: '', outAt: '08:05' })).toEqual({ in: date, out: next });
+    // never sent by the server; if it were, the work ended on the chosen date
+    expect(correctionDates({ date: next, shift: early, ownCheckInAt: orgLocalToInstant(date, '23:50'), inAt: '', outAt: '08:05' })).toEqual({ in: next, out: next });
+  });
   it('empty times stay on the date', () => expect(correctionDates({ date, shift: night, inAt: '', outAt: '' })).toEqual({ in: date, out: date }));
 });

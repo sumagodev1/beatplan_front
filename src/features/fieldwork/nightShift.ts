@@ -36,7 +36,10 @@ export function correctionDates({ date, shift, ownCheckInAt, inAt, outAt }: Nigh
   // the check-out follows the check-in: the entered one, else the day's own
   const inIsNext = HHMM.test(inAt) ? inNext : own !== null && own.day > date;
   const inTime = HHMM.test(inAt) ? inAt : (own?.at ?? null);
-  const outNext = HHMM.test(outAt) && (inIsNext || (inTime !== null ? outAt <= inTime : overnight && outAt < start));
+  // the server takes a check-in only on its own calendar day, or after midnight on the day the shift began: one from the
+  // evening before stands on that day, so it is never the own check-in here. If it ever is, the work ended on this day
+  const cameBefore = !HHMM.test(inAt) && own !== null && own.day < date;
+  const outNext = HHMM.test(outAt) && !cameBefore && (inIsNext || (inTime !== null ? outAt <= inTime : overnight && outAt < start));
   const next = addDays(date, 1);
   return { in: inNext ? next : date, out: outNext ? next : date };
 }

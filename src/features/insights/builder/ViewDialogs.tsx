@@ -7,7 +7,7 @@
  *   is no longer offered (switched off or removed) is said, and goes when the sharing is saved.
  * - 409 DUPLICATE (a view of mine has this name) is said at the name; 409 CONFLICT (changed meanwhile) in words.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Save, Share2, Trash2 } from 'lucide-react';
 import { ApiError } from '@/api';
 import { useAsync } from '@/auth/hooks';
@@ -90,6 +90,7 @@ export function SaveViewDialog({ onClose, mode, view, canShare, defaultName = ''
   const [error, setError] = useState<unknown>(null);
   const [tried, setTried] = useState(false);
   const [asking, setAsking] = useState(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const owner = view && !view.mine ? view.owner?.name : undefined;
   // taking somebody else's shared view away from everybody but them is asked first
   const takesAway = owner !== undefined && mode === 'SHARE' && view!.visibility === 'SHARED' && share.visibility === 'PRIVATE';
@@ -132,12 +133,21 @@ export function SaveViewDialog({ onClose, mode, view, canShare, defaultName = ''
             {t('common.cancel')}
           </Button>
           {asking && (
-            <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)} autoFocus data-testid="view-private-back">
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setAsking(false);
+                saveButton.current?.focus();
+              }}
+              autoFocus
+              data-testid="view-private-back"
+            >
               {t('common.back')}
             </Button>
           )}
           {/* the second click of a double click on Save is no answer to the question */}
-          <Button variant={asking ? 'danger' : 'primary'} loading={busy} onClick={(e) => (asking && e.detail > 1 ? undefined : void save())} data-testid={asking ? 'view-private-confirm' : 'view-save'}>
+          <Button ref={saveButton} variant={asking ? 'danger' : 'primary'} loading={busy} onClick={(e) => (asking && e.detail > 1 ? undefined : void save())} data-testid={asking ? 'view-private-confirm' : 'view-save'}>
             {asking ? t('insights.views.takeAway') : t('st.save')}
           </Button>
         </>

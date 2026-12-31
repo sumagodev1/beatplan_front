@@ -7,7 +7,7 @@ const control =
   'w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-4 shadow-xs transition-colors hover:border-brand-300 focus:border-brand-500 focus:ring-3 focus:ring-brand-100 focus:outline-none disabled:bg-slate-50 disabled:text-ink-3';
 
 /** Set by <Field>: the control inside it points `aria-describedby` at the field's error / hint and marks itself invalid. */
-const FieldContext = createContext<{ describedBy?: string; invalid: boolean; controlId?: string } | null>(null);
+const FieldContext = createContext<{ describedBy?: string; invalid: boolean; controlId?: string; label?: string } | null>(null);
 /** The surrounding Field's error / hint id and invalid state, for composite controls (file pickers, pads). */
 export function useFieldContext() {
   return useContext(FieldContext);
@@ -190,7 +190,7 @@ export function Field({ label, hint, error: ownError, required, children, classN
   const controlId = htmlFor ? undefined : `${base}-control`;
   const labelFor = htmlFor ?? (typeof label === 'string' ? controlId : undefined);
   return (
-    <FieldContext.Provider value={{ describedBy, invalid: Boolean(error), controlId: labelFor ? controlId : undefined }}>
+    <FieldContext.Provider value={{ describedBy, invalid: Boolean(error), controlId: labelFor ? controlId : undefined, label: typeof label === 'string' ? label : undefined }}>
     <div className={cn('min-w-0', className)}>
       {(label || action) && (
         <div className="mb-1 flex items-center justify-between gap-2">
@@ -245,6 +245,7 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
   const [q, setQ] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
+  const listName = useContext(FieldContext)?.label ?? placeholder;
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => {
@@ -293,7 +294,7 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter…" className="mb-1 h-8 w-full rounded-md border border-line px-2 text-[13px] focus:outline-none" />
           )}
           {/* the list holds options only: the filter field and "No matches" are beside it (axe: aria-required-children) */}
-          <div role={filtered.length ? 'listbox' : undefined} aria-label={filtered.length ? placeholder : undefined} aria-multiselectable={filtered.length ? true : undefined} className="max-h-60 overflow-y-auto">
+          <div role={filtered.length ? 'listbox' : undefined} aria-label={filtered.length ? listName : undefined} aria-multiselectable={filtered.length ? true : undefined} className="max-h-60 overflow-y-auto">
             {filtered.map((o) => (
               <button
                 key={o.value}

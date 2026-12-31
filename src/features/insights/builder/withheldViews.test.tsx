@@ -158,6 +158,7 @@ describe('what was saved, and what was not', () => {
     await vi.waitFor(() => expect(screen.queryByTestId('view-menu')).toBeNull());
     expect(screen.queryByTestId('view-save-changes')).toBeNull();
     expect(screen.getByTestId('view-save-new')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).not.toHaveTextContent('Sales list');
   });
 });
 

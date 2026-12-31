@@ -24,6 +24,7 @@ const byRole = () => screen.getByRole('radio', { name: t('insights.views.someRol
 const save = () => fireEvent.click(screen.getByTestId('view-save'));
 const choose = async (name: string) => {
   fireEvent.click(await screen.findByRole('button', { name: t('insights.builder.choose') }));
+  expect(await screen.findByRole('listbox', { name: t('insights.views.roles') })).toBeInTheDocument();
   fireEvent.click(await screen.findByRole('option', { name }));
 };
 

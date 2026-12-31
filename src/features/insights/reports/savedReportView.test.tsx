@@ -125,6 +125,7 @@ it('somebody else’s shared view to only its owner: asked first, Back changes n
   fireEvent.click(screen.getByTestId('view-private-confirm'), { detail: 2 });
   fireEvent.click(screen.getByTestId('view-private-back'));
   expect(updateView).not.toHaveBeenCalled();
+  expect(screen.getByTestId('view-save')).toHaveFocus();
   fireEvent.click(screen.getByTestId('view-save'));
   fireEvent.click(screen.getByTestId('view-private-confirm'));
   await waitFor(() => expect(router.state.location.search).toBe('?tab=shared'));

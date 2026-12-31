@@ -50,6 +50,8 @@ export default function BuilderPage({ api = builderApi, exportsPath = '/org/repo
   const list = useAsync(() => api.datasets(), []);
   const view = useAsync(viewId ? () => api.view(viewId) : null, [viewId]);
   const saved = view.data?.id === viewId ? view.data : undefined;
+  // deleted or taken away while my unsaved work stays on screen: its name goes
+  const [gone, setGone] = useState<string | null>(null);
   const wanted = viewId ? (saved ? (queryOfView(saved.query)?.dataset ?? null) : null) : dataKey;
   const data = useAsync(wanted ? () => api.dataset(wanted) : null, [wanted]);
   const start = (key: string) => setSearch(key ? { data: key } : {});
@@ -58,7 +60,7 @@ export default function BuilderPage({ api = builderApi, exportsPath = '/org/repo
       icon={BarChart3}
       title={t('route.org.reports.builder')}
       description={t('insights.builder.description')}
-      breadcrumbs={[{ label: t('insights.reports.title'), to: '/org/reports' }, { label: saved?.name ?? t('route.org.reports.builder') }]}
+      breadcrumbs={[{ label: t('insights.reports.title'), to: '/org/reports' }, { label: (gone === viewId ? undefined : saved?.name) ?? t('route.org.reports.builder') }]}
     />
   );
   const ready = data.data && data.data.key === wanted ? data.data : null;
@@ -89,6 +91,7 @@ export default function BuilderPage({ api = builderApi, exportsPath = '/org/repo
             key={`${saved?.id ?? ''}:${round}:${ready.key}`}
             onNewer={() => setRound(round + 1)}
             onStale={view.reload}
+            onGone={() => setGone(viewId)}
             datasets={list.data ?? []}
             d={ready}
             saved={saved ?? null}
@@ -120,7 +123,7 @@ function DataPicker({ datasets, value, onChange }: { datasets: readonly { key: s
   );
 }
 
-function Builder({ datasets, d, saved, onNewer, onStale, onDataset, api, exportsPath }: { datasets: readonly { key: string; label: string; kind: string }[]; d: BuilderDataset; saved: SavedView | null; onNewer: () => void; onStale: () => void; onDataset: (k: string) => void; api: BuilderApi; exportsPath: string }) {
+function Builder({ datasets, d, saved, onNewer, onStale, onGone, onDataset, api, exportsPath }: { datasets: readonly { key: string; label: string; kind: string }[]; d: BuilderDataset; saved: SavedView | null; onNewer: () => void; onStale: () => void; onGone: () => void; onDataset: (k: string) => void; api: BuilderApi; exportsPath: string }) {
   const perms = usePerms();
   const navigate = useNavigate();
   const today = orgDayOf();
@@ -202,7 +205,11 @@ function Builder({ datasets, d, saved, onNewer, onStale, onDataset, api, exports
                   setLeaveTo(`/org/reports/builder?view=${encodeURIComponent(v.id)}`);
                 }}
                 // the view is gone, my unsaved work is not: it stays here as a question without a view
-                onDeleted={() => (dirty ? setView(null) : setLeaveTo(`/org/reports?tab=${view && !view.mine ? 'shared' : 'mine'}`))}
+                onDeleted={() => {
+                  if (!dirty) return setLeaveTo(`/org/reports?tab=${view && !view.mine ? 'shared' : 'mine'}`);
+                  setView(null);
+                  onGone();
+                }}
               />
             </div>
           </div>

@@ -115,6 +115,19 @@ describe('page', () => {
     fireEvent.click(await screen.findByTestId('dash-reload'));
     await waitFor(() => expect(api.template).toHaveBeenCalledTimes(2));
   });
+  it('a refusal stays at the card it is about when cards are moved, and goes with a card that is removed', async () => {
+    setup({ updateTemplate: vi.fn(async () => Promise.reject(new ApiError({ code: 'VALIDATION_FAILED', message: 'x', status: 400, details: [{ path: 'widgets.1.size', code: 'INVALID' }] as never }))) });
+    fireEvent.click(await screen.findByRole('switch', { name: /Show Open tasks/ }));
+    fireEvent.click(screen.getByTestId('dash-save'));
+    await confirm();
+    expect(await screen.findByTestId('dash-refused')).toHaveTextContent('Missed today');
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /cancel/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Move Missed today up/ }));
+    expect(screen.getByTestId('dash-refused')).toHaveTextContent('Missed today');
+    expect(screen.getByTestId('dash-refused')).not.toHaveTextContent('Open tasks');
+    fireEvent.click(screen.getByRole('button', { name: /Remove Missed today/ }));
+    expect(screen.queryByTestId('dash-refused')).toBeNull();
+  });
   it('back to the default asks for a reason', async () => {
     const { api } = setup();
     fireEvent.click(await screen.findByTestId('dash-reset'));

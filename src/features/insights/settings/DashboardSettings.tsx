@@ -158,7 +158,11 @@ function Editor({ d, api, permOptions, mayPerms, onSaved, reload }: { d: Dashboa
     .filter((k) => k.active)
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((k) => ({ value: k.code, label: nameOf(k.labels, k.code) }));
-  const fields = problem instanceof ApiError && problem.code === 'VALIDATION_FAILED' ? platformErrorView(problem).fields : undefined;
+  // the server counts the cards as they were sent; its message stays at its card when cards are moved, and goes with a
+  // card that is removed
+  const [sent, setSent] = useState<string[]>([]);
+  const said = problem instanceof ApiError && problem.code === 'VALIDATION_FAILED' ? platformErrorView(problem).fields : undefined;
+  const fields = said && fieldsNow(said, sent, draft.cards);
   const full = draft.cards.length >= d.maxWidgets;
   const failed = (e: unknown) => {
     setProblem(e);
@@ -279,6 +283,7 @@ function Editor({ d, api, permOptions, mayPerms, onSaved, reload }: { d: Dashboa
         confirmLabel={t('st.save')}
         onClose={() => setDialog(null)}
         onConfirm={async (reason) => {
+          setSent(draft.cards.map((c) => c.key));
           const x = await api.updateTemplate(d.key, { version: d.version, reason, ...bodyOf(draft) }).catch(failed);
           setDialog(null);
           toast.success(t('insights.dash.saved', { name: nameOf(x.labels, x.key) }));
@@ -322,6 +327,19 @@ function Editor({ d, api, permOptions, mayPerms, onSaved, reload }: { d: Dashboa
         </p>
       )}
     </section>
+  );
+}
+
+/** Messages by the place of a card when it was sent → by its place now. */
+function fieldsNow(fields: Record<string, string>, sent: readonly string[], cards: readonly CardDraft[]): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(fields).flatMap(([path, text]) => {
+      const at = /^widgets\.(\d+)(.*)$/.exec(path);
+      const key = at ? sent[Number(at[1])] : undefined;
+      if (!at || key === undefined) return [[path, text]];
+      const now = cards.findIndex((c) => c.key === key);
+      return now < 0 ? [] : [[`widgets.${now}${at[2]}`, text]];
+    }),
   );
 }
 

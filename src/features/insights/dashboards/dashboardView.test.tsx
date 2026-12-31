@@ -152,3 +152,10 @@ describe('my cards', () => {
     expect(await within(screen.getByRole('dialog')).findByRole('alert')).toBeTruthy();
   });
 });
+
+it('no type of target in use (`targetType: null`): the card says that target figures are not set up, not just “no data”', async () => {
+  const w = card('a', 'ranking', { title: 'Best', config: { code: 'target_achievement_pct', length: 5 } });
+  const data = { period: { from: '2026-12-01', to: '2026-12-31' }, subject: { kind: 'NODE', id: null, name: null }, columns: [], rows: [], totals: [], omitted: [], currency: 'INR', pagination: { page: 1, pageSize: 5, total: 0 }, minBase: 1, belowBase: 0, generatedAt: '2026-12-31T06:00:00.000Z', asOf: '2026-12-31T06:00:00.000Z' };
+  setup({ layout: vi.fn(async (key: string) => layout(key, [w])), data: vi.fn(async () => ({ ...answer('a', 'ranking', data), targetType: null })) });
+  expect(await screen.findByTestId('board-ranking-target')).toHaveTextContent('Target figures are not set up');
+});

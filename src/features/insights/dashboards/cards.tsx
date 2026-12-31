@@ -94,13 +94,14 @@ export function DashboardCard(p: CardProps) {
 function CardBody(p: CardProps) {
   const { w, api, period, filters, oneDay } = p;
   const testId = `board-${w.widget}`;
-  const [targetType, setTargetType] = useState<string | null>(null);
+  // null: the server found no active type of target, so the card has no target figures; undefined: nothing to say
+  const [targetType, setTargetType] = useState<string | null | undefined>(undefined);
   const own = cardPeriod(w, period);
   // the figure cards ask through the same request, with the page the table is on
   const ask = useCallback(
     async (page = 1) => {
       const a = await api.data(w.id, cardRequest(w, period, filters, page));
-      setTargetType(a.targetType?.label ?? null);
+      setTargetType(a.targetType === null ? null : a.targetType?.label);
       return a;
     },
     [api, w, period, filters],
@@ -109,7 +110,12 @@ function CardBody(p: CardProps) {
   const codes = Array.isArray(w.config.codes) ? (w.config.codes as string[]) : [];
   const used = cardRequest(w, own, filters);
   const { period: _p, page: _g, ...asked } = used;
-  const about = targetType ? <p className="mb-2 text-xs text-ink-2">{t('insights.dash.about', { type: targetType })}</p> : null;
+  const about =
+    targetType === undefined ? null : (
+      <p className="mb-2 text-xs text-ink-2" data-testid={`${testId}-target`}>
+        {targetType === null ? t('insights.dash.noTargetType') : t('insights.dash.about', { type: targetType })}
+      </p>
+    );
   switch (w.widget) {
     case 'kpi_row':
     case 'my_kpis':

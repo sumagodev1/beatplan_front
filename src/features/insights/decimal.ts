@@ -46,6 +46,11 @@ export function dropZeroDecimal(value: string): string {
   return value.endsWith('.0') ? value.slice(0, -2) : value;
 }
 
+/** "23.00" → "23", "4.50" stays: a count in a table, where the server writes every figure with two decimals. */
+export function wholeWhenWhole(value: string): string {
+  return value.replace(/\.0+$/, '');
+}
+
 /** Group separator, decimal mark and the group sizes of a locale, read from Intl on a template (never on a figure). */
 export interface Grouping {
   group: string;

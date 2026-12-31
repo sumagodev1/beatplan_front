@@ -59,7 +59,7 @@ export function SavedViewPage({ id, base, builder, exportsPath, api = builderApi
     );
   if (v?.source === 'STANDARD' && v.report && !v.withheld) return <Navigate replace to={`${base}/view/${encodeURIComponent(v.report)}?${searchOfStandardView(v.query, v.id)}`} />;
   return (
-    <InsightAnswer loading={view.loading && !v} error={view.error} onRetry={view.reload} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
+    <InsightAnswer loading={view.loading && !v} error={v ? null : view.error} onRetry={view.reload} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
       {v && <Shown key={v.id} v={v} base={base} builder={builder} exportsPath={exportsPath} api={api} back={back} onView={setChanged} />}
     </InsightAnswer>
   );
@@ -112,7 +112,7 @@ function Shown({ v, base, builder, exportsPath, api, back, onView }: { v: SavedV
         ) : (
           a && (
             <Outdated stale={res.stale}>
-              <ResultView result={a} title={v.name} chart={queryOfView(v.query)?.chart} onPage={(page) => setAt({ ...at, page })} onPageSize={(pageSize) => setAt({ page: 1, pageSize })} />
+              <ResultView result={a} title={v.name} chart={queryOfView(v.query)?.chart} withheld={v.withheld} onPage={(page) => setAt({ ...at, page })} onPageSize={(pageSize) => setAt({ page: 1, pageSize })} />
             </Outdated>
           )
         )}

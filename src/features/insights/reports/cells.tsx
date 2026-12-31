@@ -1,14 +1,14 @@
 /**
  * Phase 11 §4.1, §13.B6a (W5): one report cell in words, by the column's type. The server sends every number as a
- * string (COUNT and DURATION whole, the rest with two decimals) and calculates nothing here; this only groups digits and
- * adds units. An empty cell with a reason (SCOPE, BUILDING, WHOLE_MONTHS, …) says why, never "0"; an empty cell
+ * string (whole, or with two decimals: a figure of a KPI is "23.00" also when it counts) and calculates nothing here; this
+ * only groups digits, leaves out the decimals of a whole count and of metres, and adds units. An empty cell with a reason (SCOPE, BUILDING, WHOLE_MONTHS, …) says why, never "0"; an empty cell
  * without a reason has nothing ("—"). A type this web does not know is read as text; a value it can't read is "—".
  */
 import type { ReactNode } from 'react';
 import { t, type MessageKey } from '@/i18n';
 import { Badge } from '@/components/ui';
 import { formatFull, formatTile } from '../kpiFormat';
-import { isDecimalString } from '../decimal';
+import { isDecimalString, shorten, wholeWhenWhole } from '../decimal';
 import { codedCellSchema, columnKind, customerCellOfSchema, metersCellSchema, NO_CELL_REASONS, nodeCellSchema, personCellSchema, subjectCellSchema, type ReportColumn } from './schemas';
 
 export interface CellFormat {
@@ -34,16 +34,18 @@ const numberText = (v: string, kind: string, currency?: string): string | null =
     case 'DURATION':
       // whole minutes: "7 h 5 min"
       return formatTile(v, 'DURATION');
+    case 'COUNT':
+      return formatFull(wholeWhenWhole(v), 'COUNT');
     default:
       return formatFull(v, 'COUNT');
   }
 };
 
-/** Metres, or "more than …" where the server gives the organization's limit instead of the real distance (§4.2d). */
+/** Whole metres, or "more than …" where the server gives the organization's limit instead of the real distance (§4.2d). */
 export function metersText(value: unknown): string | null {
   const m = metersCellSchema.safeParse(value);
   if (!m.success || !isDecimalString(m.data.value)) return null;
-  return t(m.data.over ? 'insights.fmt.metersOver' : 'insights.fmt.meters', { value: formatFull(m.data.value, 'COUNT') });
+  return t(m.data.over ? 'insights.fmt.metersOver' : 'insights.fmt.meters', { value: formatFull(shorten(m.data.value, 0), 'COUNT') });
 }
 
 /** The cell as plain text (also for the chart and for screen readers); null = nothing to show. */

@@ -6,7 +6,10 @@
  *
  * Of the server's checks: unknown fields, operators and values at their place, days 1–366, names of views (409 DUPLICATE),
  * versions (409 CONFLICT), system views (403 SYSTEM_VIEW), another person's private view (404). A chosen person outside
- * the caller's scope is 404 in a query and withheld in a view, as on the server.
+ * the caller's scope is 404 in a query and withheld in a view, as on the server. The demo has no field that is closed to
+ * some people, so a view can name fields only its owner may open (`closed`, set by tests): they are left out of what others
+ * read, copy and run, the places in order and chart are counted anew, and saving over it is 403 WITHHELD_PARTS
+ * (beatplan_back P11-B197).
  */
 import { ApiError, type MockRequest, type MockServer } from '@/api';
 import { loadJSON, saveJSON } from '@/store/persist';
@@ -247,6 +250,7 @@ const QUERY_KEYS = ['dataset', 'period', 'dateField', 'columns', 'filters', 'gro
 const FN_LABEL: Record<string, string> = { COUNT: 'Number', COUNT_DISTINCT: 'Different', SUM: 'Sum', AVG: 'Average', MIN: 'Smallest', MAX: 'Largest' };
 
 type OutRow = { cells: Rec; level?: number };
+type MChart = { series: { key: string; label: string }[]; points: { x: unknown; y: (string | null)[] }[] };
 /** A question answered from the demo's records: all lines (the page is cut by the caller). */
 function answer(c: Caller, raw: unknown) {
   const q = (raw && typeof raw === 'object' ? raw : {}) as ReportQuery;
@@ -293,7 +297,7 @@ function answer(c: Caller, raw: unknown) {
       columns: cols.map((x) => ({ key: x.f.key, label: x.label ?? x.f.label, type: x.f.type as string, kind: 'FIELD' as const })),
       rows: sorted.map((r): OutRow => ({ cells: Object.fromEntries(cols.map((x) => [x.f.key, shown(x.f, r[x.f.key])])) })),
       totals: null as Rec | null,
-      chart: null as { points: { x: unknown; y: (string | null)[] }[] } | null,
+      chart: null as MChart | null,
     };
   }
 
@@ -357,7 +361,7 @@ function answer(c: Caller, raw: unknown) {
     if (!keys.has(s.by)) throw invalid([{ path: `sort.${i}.by`, code: 'NOT_IN_GROUPS' }]);
   });
   const lines = groups.length ? level(rows, 0, {}) : [{ cells: values(rows), level: 0 }];
-  let chart: { points: { x: unknown; y: (string | null)[] }[] } | null = null;
+  let chart: MChart | null = null;
   if (q.chart) {
     const by = groups.find((g) => g.key === q.chart!.x);
     const series = q.chart.y.map((k) => totals.find((z) => z.key === k));
@@ -369,7 +373,7 @@ function answer(c: Caller, raw: unknown) {
       p.list.push(r);
       parts.set(JSON.stringify(x), p);
     }
-    chart = { points: [...parts.values()].sort((a, b) => compare(a.x, b.x)).map((p) => ({ x: p.x, y: series.map((s) => s!.of(p.list)) })) };
+    chart = { series: series.map((s) => ({ key: s!.key, label: s!.label })), points: [...parts.values()].sort((a, b) => compare(a.x, b.x)).map((p) => ({ x: p.x, y: series.map((s) => s!.of(p.list)) })) };
   }
   return {
     d,
@@ -381,8 +385,23 @@ function answer(c: Caller, raw: unknown) {
   };
 }
 
-function paged(c: Caller, raw: unknown, page: number, pageSize: number) {
+/** `closed`: fields of a stored view this person may not open; their columns and series are left out, by their own key. */
+function paged(c: Caller, raw: unknown, page: number, pageSize: number, closed: readonly string[] = []) {
   const a = answer(c, raw);
+  const q = raw as ReportQuery;
+  const gone = new Set([...closed, ...(q.aggregates ?? []).flatMap((x, i) => (x.field && closed.includes(x.field) ? [`aggregate:${i}`] : []))]);
+  const hidden = a.columns.filter((x) => gone.has(x.key)).map((x) => x.label);
+  if (hidden.length) {
+    const without = (r: Rec) => Object.fromEntries(Object.entries(r).filter(([k]) => !gone.has(k)));
+    a.columns = a.columns.filter((x) => !gone.has(x.key)) as typeof a.columns;
+    a.rows = a.rows.map((r) => ({ ...r, cells: without(r.cells) }));
+    a.totals = a.totals && without(a.totals);
+    if (a.chart) {
+      const keep = a.chart.series.map((s) => !gone.has(s.key));
+      const of = <V,>(list: V[]) => list.filter((_, i) => keep[i]);
+      a.chart = keep.some(Boolean) ? { series: of(a.chart.series), points: a.chart.points.map((p) => ({ x: p.x, y: of(p.y) })) } : null;
+    }
+  }
   return {
     columns: a.columns,
     rows: a.rows.slice((page - 1) * pageSize, page * pageSize),
@@ -390,7 +409,7 @@ function paged(c: Caller, raw: unknown, page: number, pageSize: number) {
     page,
     pageSize,
     totals: a.totals,
-    hiddenFields: [] as string[],
+    hiddenFields: hidden,
     limited: authzOf(c.tenantId, c.userId).scopesByPermission[a.d.view]?.dataScope !== 'ORG',
     restricted: false,
     period: a.period,
@@ -420,6 +439,8 @@ interface MView {
   version: number;
   updatedAt: string;
   deleted?: boolean;
+  /** Fields only the owner may open (tests). */
+  closed?: string[];
 }
 const KEY = 'mockReportViews';
 let views: MView[] = [];
@@ -455,13 +476,39 @@ function mineOrShared(c: Caller, id: string): MView {
   if (!v || !mayOpen(c, v)) throw err('NOT_FOUND', 'There is no such view', 404);
   return v;
 }
-/** Filters of a view that name a person outside the caller's scope: withheld. */
-function readable(c: Caller, v: MView): { query: Record<string, unknown>; withheld: string[] } {
+/** Is a field of this view closed to the caller? */
+const closedTo = (c: Caller, v: MView): readonly string[] => (v.ownerId === c.userId ? [] : (v.closed ?? []));
+/** The question without the parts closed to the reader; the places of the totals in order and chart are counted anew. */
+function withoutClosed(q: ReportQuery, closed: readonly string[], label: (k: string) => string): { query: ReportQuery; dropped: string[] } {
+  const open = (x: { field?: string }) => !x.field || !closed.includes(x.field);
+  const dropped = [...q.columns, ...q.groupBy, ...q.aggregates].filter((x) => !open(x)).map((x) => label(x.field!));
+  const at = new Map<string, string>();
+  q.aggregates.forEach((x, i) => open(x) && at.set(`aggregate:${i}`, `aggregate:${at.size}`));
+  const moved = (by: string) => (by.startsWith('aggregate:') ? at.get(by) : closed.includes(by) ? undefined : by);
+  const y = q.chart?.y.flatMap((k) => moved(k) ?? []) ?? [];
+  const { chart, ...rest } = q;
+  return {
+    query: {
+      ...rest,
+      columns: q.columns.filter(open),
+      groupBy: q.groupBy.filter(open),
+      aggregates: q.aggregates.filter(open),
+      sort: q.sort.flatMap((s) => (moved(s.by) ? [{ ...s, by: moved(s.by)! }] : [])),
+      ...(chart && y.length && !closed.includes(chart.x) ? { chart: { ...chart, y } } : {}),
+    },
+    dropped: [...new Set(dropped)],
+  };
+}
+/**
+ * What of a view the caller may read, and the names of what is left out: a person outside their scope in a filter
+ * (`restricted`: a run shows no rows), and fields closed to them.
+ */
+function readable(c: Caller, v: MView): { query: Record<string, unknown>; withheld: string[]; restricted: boolean } {
   if (v.source === 'STANDARD') {
     const filters = (v.query.filters ?? {}) as Record<string, unknown>;
     const d = DATA[1]!;
-    if (typeof filters.userId === 'string' && outside(c, d, filters.userId)) return { query: { ...v.query, filters: { ...filters, userId: { restricted: true } } }, withheld: ['Employee'] };
-    return { query: v.query, withheld: [] };
+    if (typeof filters.userId === 'string' && outside(c, d, filters.userId)) return { query: { ...v.query, filters: { ...filters, userId: { restricted: true } } }, withheld: ['Employee'], restricted: true };
+    return { query: v.query, withheld: [], restricted: false };
   }
   const d = DATA.find((x) => x.key === v.query.dataset)!;
   const withheld: string[] = [];
@@ -471,9 +518,19 @@ function readable(c: Caller, v: MView): { query: Record<string, unknown>; withhe
     withheld.push(fl.label);
     return { ...x, value: { restricted: true } };
   });
-  return { query: { ...v.query, filters }, withheld };
+  const closed = closedTo(c, v);
+  const all = { columns: [], groupBy: [], aggregates: [], sort: [], ...v.query, filters } as unknown as ReportQuery;
+  if (!closed.length) return { query: { ...v.query, filters }, withheld, restricted: withheld.length > 0 };
+  const shown = withoutClosed(all, closed, (k) => d.fields.find((x) => x.key === k)?.label ?? k);
+  return { query: shown.query as unknown as Record<string, unknown>, withheld: [...withheld, ...shown.dropped], restricted: withheld.length > 0 };
 }
-function viewOf(c: Caller, v: MView, full: boolean) {
+/** The owner; of a shared view also who may share for the whole organization (views.service.ts `canEdit`). */
+const maySave = (c: Caller, v: MView) => {
+  if (v.ownerId === null || !writes(c)) return false;
+  return v.ownerId === c.userId || (v.visibility === 'SHARED' && authzOf(c.tenantId, c.userId).scopesByPermission['report.view.share']?.dataScope === 'ORG');
+};
+/** `asked`: the answer to reading a view; an answer to a change says nothing of what is withheld (always false). */
+function viewOf(c: Caller, v: MView, full: boolean, asked = true) {
   const mine = v.ownerId === c.userId;
   const p = permsOf(c);
   const r = readable(c, v);
@@ -483,14 +540,14 @@ function viewOf(c: Caller, v: MView, full: boolean) {
     source: v.source,
     report: v.report,
     query: full ? r.query : null,
-    withheld: r.withheld.length > 0,
+    withheld: asked && r.withheld.length > 0,
     owner: { id: v.ownerId, name: v.ownerId ? (person(c.tenantId, v.ownerId)?.name ?? '—') : 'System' },
     mine,
     visibility: v.visibility,
     roleIds: mine ? v.roleIds : [],
     system: v.ownerId === null,
-    canEdit: mine && writes(c),
-    canShare: mine && writes(c) && p.has('report.view.share'),
+    canEdit: maySave(c, v),
+    canShare: maySave(c, v) && p.has('report.view.share'),
     version: v.version,
     updatedAt: v.updatedAt,
   };
@@ -510,7 +567,7 @@ function checkQuestion(c: Caller, v: { source: string; report?: string | null; q
 /** The question of a view for a file; a view with withheld values gives none (403 VIEW_RESTRICTED). */
 function mockViewQuestion(c: Caller, id: string): { name: string; report: string | null; query: Record<string, unknown> } {
   const v = mineOrShared(c, id);
-  if (readable(c, v).withheld.length) throw err('FORBIDDEN', 'This view names something outside your access', 403, { reason: 'VIEW_RESTRICTED' });
+  if (readable(c, v).restricted) throw err('FORBIDDEN', 'This view names something outside your access', 403, { reason: 'VIEW_RESTRICTED' });
   return { name: v.name, report: v.report, query: v.query };
 }
 
@@ -596,21 +653,23 @@ export function installBuilderMock(server: MockServer, auth: { tenantCaller(req:
     .on('PATCH', '/reports/views/:id', (req) => {
       const c = caller(req, BUILD);
       const v = mineOrShared(c, req.params.id!);
-      if (v.ownerId !== c.userId) throw err('FORBIDDEN', 'You may not change this view', 403, { reason: v.ownerId === null ? 'SYSTEM_VIEW' : 'NOT_OWNER' });
+      if (!maySave(c, v)) throw err('FORBIDDEN', 'You may not change this view', 403, { reason: v.ownerId === null ? 'SYSTEM_VIEW' : 'NOT_OWNER' });
       const b = req.body as SavedViewUpdate;
       if (b.version !== v.version) throw err('CONFLICT', 'The view was changed in the meantime', 409, { reason: 'VERSION_MISMATCH', version: v.version });
       if (b.share) gate(c, 'report.view.share');
+      const left = b.query && v.ownerId !== c.userId ? readable(c, v).withheld : [];
+      if (left.length) throw err('FORBIDDEN', 'This view has parts you may not see; save a copy to change it', 403, { reason: 'WITHHELD_PARTS', withheld: left });
       const name = b.name === undefined ? v.name : named(c, b.name, 'name', v.id);
       if (b.query) checkQuestion(c, { source: v.source, report: v.report, query: b.query });
       Object.assign(v, { name, ...(b.query ? { query: b.query } : {}), ...(b.share ? { visibility: b.share.visibility, roleIds: b.share.roleIds } : {}), version: v.version + 1, updatedAt: new Date().toISOString() });
       save();
-      return viewOf(c, v, true);
+      return viewOf(c, v, true, false);
     })
     .on('DELETE', '/reports/views/:id', (req) => {
       const c = caller(req, BUILD);
       const v = mineOrShared(c, req.params.id!);
       const hides = v.ownerId === null && permsOf(c).has('report.view.share') && authzOf(c.tenantId, c.userId).scopesByPermission['report.view.share']?.dataScope === 'ORG';
-      if (v.ownerId !== c.userId && !hides) throw err('FORBIDDEN', 'You may not change this view', 403, { reason: v.ownerId === null ? 'SYSTEM_VIEW' : 'NOT_OWNER' });
+      if (!maySave(c, v) && !hides) throw err('FORBIDDEN', 'You may not change this view', 403, { reason: v.ownerId === null ? 'SYSTEM_VIEW' : 'NOT_OWNER' });
       v.deleted = true;
       save();
       return { id: v.id, deleted: true };
@@ -627,7 +686,7 @@ export function installBuilderMock(server: MockServer, auth: { tenantCaller(req:
         v.source === 'BUILDER'
           ? { ...r.query, filters: ((r.query.filters ?? []) as BuilderFilter[]).filter(drop) }
           : { ...r.query, filters: Object.fromEntries(Object.entries((r.query.filters ?? {}) as Record<string, unknown>).filter(([k]) => k !== 'userId' || !r.withheld.length)) };
-      const made: MView = { ...v, id: uuid(), ownerId: c.userId, name, query, visibility: 'PRIVATE', roleIds: [], version: 1, updatedAt: new Date().toISOString() };
+      const made: MView = { ...v, closed: undefined, id: uuid(), ownerId: c.userId, name, query, visibility: 'PRIVATE', roleIds: [], version: 1, updatedAt: new Date().toISOString() };
       views.push(made);
       save();
       return { view: viewOf(c, made, true), dropped: r.withheld };
@@ -636,10 +695,10 @@ export function installBuilderMock(server: MockServer, auth: { tenantCaller(req:
       const c = caller(req);
       const v = mineOrShared(c, req.params.id!);
       const [page, pageSize] = pageOf(req.body);
-      const restricted = readable(c, v).withheld.length > 0;
+      const { restricted } = readable(c, v);
       const none = { columns: [], rows: [], total: 0, page, pageSize, totals: null, hiddenFields: [], limited: true, restricted: true, period: null, chart: null };
       // a view of a standard report is opened as that report's page: the web never runs it here
-      return { view: { id: v.id, name: v.name, source: v.source, report: v.report }, builder: v.source !== 'BUILDER' ? null : restricted ? none : paged(c, v.query, page, pageSize), report: null, restricted };
+      return { view: { id: v.id, name: v.name, source: v.source, report: v.report }, builder: v.source !== 'BUILDER' ? null : restricted ? none : paged(c, v.query, page, pageSize, closedTo(c, v)), report: null, restricted };
     });
 }
 

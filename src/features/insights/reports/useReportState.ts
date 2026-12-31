@@ -152,15 +152,27 @@ export function useReportState(def: ReportDefinition) {
           const other = tableOf(def, n.get('group')).columns.find((c) => c.sortable && c.key !== field);
           if (other) n.set('sort', `${other.key}:ASC`);
         }),
-      /** Columns, order and search belong to the table that is shown: they start afresh in the other one. */
+      /**
+       * Columns, order, search and page belong to the table that is shown: they start afresh in the rows behind a row,
+       * and those of the groups wait in the address (`up.…`) until "Back to groups".
+       */
       setGroup: (g: string | null) =>
         update(
           (n) => {
-            for (const k of ['cols', 'sort', 'q']) n.delete(k);
+            const inside = n.has('group');
+            for (const k of ['cols', 'sort', 'q', 'page']) {
+              const own = n.get(k);
+              n.delete(k);
+              if (g && !inside && own) n.set(`up.${k}`, own);
+              if (g) continue;
+              const before = n.get(`up.${k}`);
+              n.delete(`up.${k}`);
+              if (before) n.set(k, before);
+            }
             if (g) n.set('group', g);
             else n.delete('group');
           },
-          { push: true },
+          { push: true, keepPage: true },
         ),
     }),
     [update, def],

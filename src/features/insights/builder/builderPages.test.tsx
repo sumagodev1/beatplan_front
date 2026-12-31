@@ -251,3 +251,35 @@ describe('saved views', () => {
     expect(await screen.findByRole('button', { name: /try again|retry/i })).toBeTruthy();
   });
 });
+
+describe('somebody else’s shared view with fields closed to me (P11-B197)', () => {
+  const QUERY = {
+    dataset: 'customer', columns: [], filters: [], groupBy: [{ field: 'status' }], rollups: [], sort: [{ by: 'aggregate:1', dir: 'DESC' }],
+    aggregates: [{ fn: 'COUNT_DISTINCT', field: 'phone', label: 'Phones' }, { fn: 'COUNT', label: 'Customers' }],
+    chart: { kind: 'BAR', x: 'status', y: ['aggregate:0', 'aggregate:1'] },
+  };
+  const shared = () => addMockView({ tenantId: T, ownerId: manager, name: 'Phones by status', query: QUERY, closed: ['phone'] });
+
+  it('read, run and copied without them; only name and sharing can be changed', async () => {
+    const id = shared();
+    const v = await api.view(id);
+    expect([v.withheld, v.canEdit, v.mine]).toEqual([true, true, false]);
+    expect(v.query).toMatchObject({ aggregates: [{ fn: 'COUNT', label: 'Customers' }], sort: [{ by: 'aggregate:0', dir: 'DESC' }], chart: { y: ['aggregate:0'] } });
+    const a = (await api.runView(id, 1, 50)).builder!;
+    expect([a.hiddenFields, a.columns.map((c) => c.key), a.chart!.series]).toEqual([['Phones'], ['status', 'aggregate:1'], [{ key: 'aggregate:1', label: 'Customers' }]]);
+    const e = await error(api.updateView(id, { version: v.version, query: v.query as never }));
+    expect([e.status, e.details]).toMatchObject([403, { reason: 'WITHHELD_PARTS' }]);
+    const named = await api.updateView(id, { version: v.version, name: 'Phones' });
+    expect([named.name, named.withheld]).toEqual(['Phones', false]);
+    expect((await api.copyView(id, 'copy-withheld', 'My copy')).dropped).toEqual(['Phone']);
+  });
+
+  it('its page names the figures of the chart as the table does', async () => {
+    window.__viewId = shared();
+    open(`/org/reports/saved/${window.__viewId}`);
+    const result = await screen.findByTestId('builder-result');
+    expect(within(result).getByTestId('builder-hidden-fields')).toHaveTextContent('Phones');
+    fireEvent.click(within(result).getByRole('group').querySelectorAll('button')[1]!);
+    expect(within(result).getAllByRole('columnheader', { name: 'Customers' }).length).toBeGreaterThan(1);
+  });
+});

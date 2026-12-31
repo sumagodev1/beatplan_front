@@ -42,11 +42,13 @@ export interface ResultViewProps {
   title: string;
   /** The chart of the question (its x and series by key); the answer has only the points. */
   chart?: { kind: ChartKind | string; x: string; y: string[] } | null;
+  /** Parts of the view are withheld from me: its question is counted anew, so its series can't be matched by place. */
+  withheld?: boolean;
   onPage: (p: number) => void;
   onPageSize: (n: 25 | 50 | 100) => void;
 }
 
-export function ResultView({ result: a, title, chart, onPage, onPageSize }: ResultViewProps) {
+export function ResultView({ result: a, title, chart, withheld = false, onPage, onPageSize }: ResultViewProps) {
   const fmt = useInsightFormat();
   const f: CellFormat = { date: fmt.date, dateTime: fmt.dateTime, currency: fmt.currency ?? undefined };
   const groups = a.columns.filter((c) => c.kind === 'GROUP');
@@ -87,7 +89,7 @@ export function ResultView({ result: a, title, chart, onPage, onPageSize }: Resu
           {a.hiddenFields.length > 0 && <li data-testid="builder-hidden-fields">{t('insights.reports.hiddenFields', { list: formatList(a.hiddenFields) })}</li>}
         </ul>
       )}
-      <ResultChart a={a} chart={chart ?? null} title={title} f={f} />
+      <ResultChart a={a} chart={chart ?? null} withheld={withheld} title={title} f={f} />
       <section aria-label={title} className="rounded-2xl border border-line">
         {pastEnd ? (
           <EmptyState compact title={t('insights.reports.pastEnd')} description={tn('insights.reports.pastEndHint', a.total)} />
@@ -114,16 +116,25 @@ export function ResultView({ result: a, title, chart, onPage, onPageSize }: Resu
 }
 
 const plotted = (v: string | null) => (v === null ? null : +v);
-function ResultChart({ a, chart, title, f }: { a: QueryResult; chart: ResultViewProps['chart']; title: string; f: CellFormat }) {
+/**
+ * The column of each place of a point's `y`, or null when it is not certain: the server names them (`chart.series`);
+ * an older one leaves out the series I may not see, so the places are those of the question that are among the columns.
+ * A figure under a guessed name is worse than no chart; the table below has every figure.
+ */
+function seriesColumns(a: QueryResult, asked: readonly string[], withheld: boolean): ResultColumn[] | null {
+  if (!a.chart) return null;
+  if (!a.chart.series && withheld && a.hiddenFields.length) return null;
+  const keys = a.chart.series?.map((s) => s.key) ?? asked.filter((k) => a.columns.some((c) => c.key === k));
+  const columns = keys.map((k) => a.columns.find((c) => c.key === k));
+  return columns.length && columns.every((c) => c !== undefined) && a.chart.points.every((p) => p.y.length === columns.length) ? columns : null;
+}
+
+function ResultChart({ a, chart, withheld, title, f }: { a: QueryResult; chart: ResultViewProps['chart']; withheld: boolean; title: string; f: CellFormat }) {
   const points = a.chart?.points ?? [];
   if (!chart || !points.length) return null;
   const x = a.columns.find((c) => c.key === chart.x);
-  // a series left out for me is not in the columns; the points name the rest in the order of the question
-  const series = chart.y.flatMap((k, i) => {
-    const c = a.columns.find((z) => z.key === k);
-    return c ? [{ key: `s${i}`, at: i, label: c.label, type: c.type, color: SERIES[i % SERIES.length] }] : [];
-  });
-  if (!x || !series.length) return null;
+  const series = seriesColumns(a, chart.y, withheld)?.map((c, i) => ({ key: `s${i}`, at: i, label: c.label, type: c.type, color: SERIES[i % SERIES.length] }));
+  if (!x || !series) return null;
   const name = (v: unknown) => builderCellText(v, x.type, f) ?? t('insights.builder.noValue');
   const table = {
     columns: [x.label, ...series.map((s) => s.label)],

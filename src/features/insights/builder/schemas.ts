@@ -112,7 +112,11 @@ export const queryResultSchema = z
     restricted: z.boolean(),
     period: z.object({ from: z.string(), to: z.string() }).loose().nullable(),
     chart: z
-      .object({ points: z.array(z.object({ x: z.unknown(), y: z.array(z.string().nullable()) }).loose()) })
+      .object({
+        /** Which column each place of `y` is (server from P11-B197 on); without it the places are those of the question. */
+        series: z.array(z.object({ key: z.string(), label: z.string() }).loose()).optional(),
+        points: z.array(z.object({ x: z.unknown(), y: z.array(z.string().nullable()) }).loose()),
+      })
       .loose()
       .nullable(),
   })

@@ -106,6 +106,8 @@ export function ReportPage({ code, backTo, backLabel, exportsPath, api = reports
 function ReportRun({ def, api, fetchOptions, backTo, exportsPath, viewsApi }: { def: ReportDefinition; api: Api; fetchOptions: FetchFilterOptions; backTo: string; exportsPath?: string; viewsApi: BuilderApi }) {
   const [names, setNames] = useState<Partial<Record<PickerParam, string>>>({});
   const [file, setFile] = useState(false);
+  // the row whose rows are shown, by its words; from an address alone only its key is known, and that says nothing
+  const [opened, setOpened] = useState<{ key: string; name: string } | null>(null);
   const s = useReportState(def);
   const fmt = useInsightFormat();
   const today = orgDayOf();
@@ -155,6 +157,7 @@ function ReportRun({ def, api, fetchOptions, backTo, exportsPath, viewsApi }: { 
     ...s.pickers.filter((p) => s.ids[p.param]).map((p) => ({ label: t(p.label), value: names[p.param] ?? t('insights.builder.valueUnnamed') })),
     ...s.own.filter((x) => s.values[x.key] !== undefined).map((x) => ({ label: x.label, value: ownWords(x, s.values[x.key]) })),
     ...(s.includeInactive ? [{ label: t('insights.reports.includeInactive'), value: t('insights.reports.yes') }] : []),
+    ...(s.groupKey ? [{ label: t('insights.reports.groupRow'), value: opened?.key === s.groupKey ? opened.name : t('insights.reports.groupRowUnnamed') }] : []),
     ...(s.q ? [{ label: t('insights.export.f.search'), value: s.q }] : []),
   ];
 
@@ -200,7 +203,7 @@ function ReportRun({ def, api, fetchOptions, backTo, exportsPath, viewsApi }: { 
       {tooLong || serverMax !== null ? (
         <EmptyState icon={Timer} title={tn('insights.reports.tooLong', serverMax ?? def.maxDays)} description={t(fileButton && !fileTooLong ? 'insights.reports.tooLongFile' : 'insights.reports.tooLongHint')} action={fileTooLong ? undefined : fileButton} />
       ) : (
-        <RunAnswer exportAction={fileButton} def={def} s={s} res={res} ready={ready} f={f} shownColumns={shownColumns} labelOfFilter={labelOfFilter} />
+        <RunAnswer onOpen={(key, name) => setOpened({ key, name })} exportAction={fileButton} def={def} s={s} res={res} ready={ready} f={f} shownColumns={shownColumns} labelOfFilter={labelOfFilter} />
       )}
       {file && exportsPath && (
         <FileExportDialog
@@ -332,7 +335,10 @@ function RunAnswer({
   shownColumns,
   labelOfFilter,
   exportAction,
+  onOpen,
 }: {
+  /** The rows behind a row are asked for: its key and its words. */
+  onOpen: (key: string, name: string) => void;
   /** Too slow for the page: the way to a file. */
   exportAction?: ReactNode;
   def: ReportDefinition;
@@ -374,6 +380,7 @@ function RunAnswer({
   // the order the rows are in: the chosen one, else the report's usual order (its column is marked too)
   const order = s.sort ?? tableOf(def, s.groupKey).defaultSort;
   // a page past the end (rows gone since the address was made): said so, with the way to the last page
+  const rowName = (r: Row) => cellText(r.cells[a?.columns[0]?.key ?? ''], a?.columns[0] ?? { type: 'TEXT' }, f) ?? r.key;
   const pastEnd = !!a && a.rows.length === 0 && a.pagination.total > 0 && a.pagination.page > 1;
   const helpOf = (key: string) => shownColumns.find((c) => c.key === key)?.helpText ?? tableOf(def, s.groupKey).columns.find((c) => c.key === key)?.helpText ?? null;
   const rows: Row[] = a
@@ -524,9 +531,13 @@ function RunAnswer({
                   sort={{ key: order.key, dir: order.dir === 'ASC' ? 'asc' : 'desc' }}
                   // after descending comes the usual order; when that is the descending one itself, the other direction
                   onSortChange={(x) => s.setSort(x ? { key: x.key, dir: x.dir === 'asc' ? 'ASC' : 'DESC' } : s.sort ? null : { key: order.key, dir: 'ASC' })}
-                  onRowClick={def.detail && !s.groupKey ? (r) => !r.total && s.setGroup(r.key) : undefined}
+                  onRowClick={def.detail && !s.groupKey ? (r) => {
+                    if (r.total) return;
+                    onOpen(r.key, rowName(r));
+                    s.setGroup(r.key);
+                  } : undefined}
                   rowLabel={
-                    def.detail && !s.groupKey ? (r) => t('insights.reports.openGroup', { row: cellText(r.cells[a.columns[0]?.key ?? ''], a.columns[0] ?? { type: 'TEXT' }, f) ?? r.key }) : undefined
+                    def.detail && !s.groupKey ? (r) => t('insights.reports.openGroup', { row: rowName(r) }) : undefined
                   }
                   rowClassName={(r) => (r.total ? 'bg-mint/60' : undefined)}
                   pageSize={1000}

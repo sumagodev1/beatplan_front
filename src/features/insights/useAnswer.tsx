@@ -72,7 +72,6 @@ export function Outdated({ stale, children, className, testId, quiet }: { stale:
   return (
     <div
       ref={box}
-      className={className}
       aria-busy={stale || undefined}
       data-outdated={stale || undefined}
       data-testid={testId}
@@ -90,7 +89,7 @@ export function Outdated({ stale, children, className, testId, quiet }: { stale:
           {t('insights.outdated')}
         </p>
       )}
-      <div inert={stale} className={cn(stale && 'opacity-40 grayscale select-none')}>
+      <div inert={stale} className={cn(className, stale && 'opacity-40 grayscale select-none')}>
         {children}
       </div>
     </div>

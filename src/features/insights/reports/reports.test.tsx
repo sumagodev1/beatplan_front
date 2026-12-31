@@ -30,6 +30,11 @@ const f = { date: (v: string) => `D:${v}`, dateTime: (v: string) => `T:${v}`, cu
 describe('report cells', () => {
   it('numbers keep the server’s digits; units are added; an unknown type reads as text', () => {
     expect(cellText('1234', { type: 'COUNT' }, f)).toBe('1,234');
+    // a KPI of a report has two decimals also when it counts; half a day stays half a day
+    expect(cellText('23.00', { type: 'COUNT' }, f)).toBe('23');
+    expect(cellText('4.50', { type: 'COUNT' }, f)).toBe('4.50');
+    expect(cellText({ value: '412.50' }, { type: 'METERS' }, f)).toBe('413 m');
+    expect(cellText({ value: '500.00', over: true }, { type: 'METERS' }, f)).toBe('More than 500 m');
     expect(cellText('425', { type: 'DURATION' }, f)).toBe('7 h 5 min');
     expect(cellText('2026-12-01', { type: 'DATE' }, f)).toBe('D:2026-12-01');
     expect(cellText(true, { type: 'BOOLEAN' }, f)).toBe('Yes');

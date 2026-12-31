@@ -6,6 +6,7 @@
  *
  * - `?view=<id>` opens a saved view for changing; `?data=<key>` starts with a kind of data. A view with values withheld
  *   from me opens with those filters to be filled in again: I can only save it as a new view (or take a copy).
+ *   Somebody saved it meanwhile: said in a line with a button; what I have not saved stays until I press it.
  * - What is missing is said at its place and nothing is sent; what the server refuses (`path`) appears at the same places.
  * - Leaving with an unsaved question asks first. Saving, sharing and copying: ViewActions. A file: FileExportDialog with
  *   the question of the last answer.
@@ -60,8 +61,10 @@ export default function BuilderPage({ api = builderApi, exportsPath = '/org/repo
       breadcrumbs={[{ label: t('insights.reports.title'), to: '/org/reports' }, { label: saved?.name ?? t('route.org.reports.builder') }]}
     />
   );
-  const error = list.error ?? view.error ?? data.error;
   const ready = data.data && data.data.key === wanted ? data.data : null;
+  // loading again in the background (every save does it) may fail: what is on screen, and unsaved work in it, stays
+  const error = (list.data ? null : list.error) ?? (saved ? null : view.error) ?? (ready ? null : data.error);
+  const [round, setRound] = useState(0);
   return (
     <>
       {header}
@@ -82,8 +85,9 @@ export default function BuilderPage({ api = builderApi, exportsPath = '/org/repo
           <EmptyState title={t('insights.builder.notHere')} description={t('insights.builder.notHereHint')} />
         ) : ready ? (
           <Builder
-            // another view, another version of it (saved elsewhere) or other data starts afresh
-            key={`${saved?.id ?? ''}:${saved?.version ?? ''}:${ready.key}`}
+            // another view or other data starts afresh; a newer version of the same view only when asked for
+            key={`${saved?.id ?? ''}:${round}:${ready.key}`}
+            onNewer={() => setRound(round + 1)}
             datasets={list.data ?? []}
             d={ready}
             saved={saved ?? null}
@@ -115,7 +119,7 @@ function DataPicker({ datasets, value, onChange }: { datasets: readonly { key: s
   );
 }
 
-function Builder({ datasets, d, saved, onDataset, api, exportsPath }: { datasets: readonly { key: string; label: string; kind: string }[]; d: BuilderDataset; saved: SavedView | null; onDataset: (k: string) => void; api: BuilderApi; exportsPath: string }) {
+function Builder({ datasets, d, saved, onNewer, onDataset, api, exportsPath }: { datasets: readonly { key: string; label: string; kind: string }[]; d: BuilderDataset; saved: SavedView | null; onNewer: () => void; onDataset: (k: string) => void; api: BuilderApi; exportsPath: string }) {
   const perms = usePerms();
   const navigate = useNavigate();
   const today = orgDayOf();
@@ -189,7 +193,8 @@ function Builder({ datasets, d, saved, onDataset, api, exportsPath }: { datasets
                   if (v.id === view?.id) {
                     // the same view, saved: what is on screen is now its question (a rename or share leaves it as it was)
                     if (v.version !== view.version && v.name === view.name && v.visibility === view.visibility && v.roleIds.join() === view.roleIds.join()) setBase(q);
-                    setView(v);
+                    // the answer to a change does not say what is withheld from me: that was read with the view
+                    setView({ ...v, withheld: view.withheld });
                     return;
                   }
                   setLeaveTo(`/org/reports/builder?view=${encodeURIComponent(v.id)}`);
@@ -198,9 +203,21 @@ function Builder({ datasets, d, saved, onDataset, api, exportsPath }: { datasets
               />
             </div>
           </div>
-          {saved?.withheld && (
+          {saved && view && saved.id === view.id && saved.version > view.version && (
+            <Callout
+              tone="warning"
+              action={
+                <Button size="sm" variant="secondary" onClick={onNewer} data-testid="builder-load-newer">
+                  {t('insights.dash.loadNewer')}
+                </Button>
+              }
+            >
+              <span data-testid="builder-newer">{t('insights.builder.newer')}</span>
+            </Callout>
+          )}
+          {view?.withheld && (
             <Callout tone="info">
-              <span data-testid="builder-withheld-note">{t('insights.builder.withheldNote')}</span>
+              <span data-testid="builder-withheld-note">{t(view.mine ? 'insights.builder.withheldNoteMine' : 'insights.builder.withheldNote')}</span>
             </Callout>
           )}
 
@@ -294,7 +311,7 @@ function Builder({ datasets, d, saved, onDataset, api, exportsPath }: { datasets
               {res.data && (
                 <Outdated stale={res.stale}>
                   <div className={cn(changed && 'opacity-70')}>
-                    <ResultView result={res.data} title={title} chart={asked.query.chart} onPage={(page) => setAsked({ ...asked, page })} onPageSize={(pageSize) => setAsked({ ...asked, page: 1, pageSize })} />
+                    <ResultView result={res.data} title={title} chart={asked.query.chart} withheld={view?.withheld} onPage={(page) => setAsked({ ...asked, page })} onPageSize={(pageSize) => setAsked({ ...asked, page: 1, pageSize })} />
                   </div>
                 </Outdated>
               )}

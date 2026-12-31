@@ -1,7 +1,9 @@
 /**
  * Phase 11 §5.4 (W5): what I can do with a saved view, the same on its page, in the builder and on a standard report:
  * save my changes into it, save them as a new view, rename, share, copy, delete (a system view: hide). What is offered
- * follows the server's `canEdit` / `canShare`; saving needs `report.builder.use`.
+ * follows the server's `canEdit` / `canShare`; saving needs `report.builder.use`. Somebody else's view of which parts are
+ * withheld from me (`withheld`) is never saved over: what I see is not all of it, and saving would take the rest away
+ * from its owner (403 WITHHELD_PARTS). Its name and sharing can change; my question is saved as a new view.
  */
 import { useState } from 'react';
 import { Copy, MoreHorizontal, Pencil, Save, Share2, Trash2 } from 'lucide-react';
@@ -42,6 +44,7 @@ export function ViewActions({ view, current, dirty = false, defaultName, onView,
   const mayShare = perms.has('report.view.share');
   // the server lets only a holder of "share" for the whole organization hide a system view (P11-B151)
   const mayHide = Boolean(view?.system) && mayWrite && mayShare && (actor.scopes ? actor.scopes['report.view.share']?.dataScope === 'ORG' : actor.dataScope === 'ORG');
+  const maySaveOver = Boolean(view?.canEdit) && mayWrite && !(view?.withheld && !view.mine);
   if (!mayWrite && !view) return null;
 
   const saveChanges = async () => {
@@ -80,7 +83,7 @@ export function ViewActions({ view, current, dirty = false, defaultName, onView,
   return (
     <>
       {view && <ViewBadge view={view} />}
-      {dirty && current && view?.canEdit && mayWrite && (
+      {dirty && current && maySaveOver && (
         <Button size="sm" variant="secondary" icon={Save} loading={busy} onClick={() => void saveChanges()} data-testid="view-save-changes">
           {t('insights.views.saveChanges')}
         </Button>

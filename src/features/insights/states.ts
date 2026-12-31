@@ -10,7 +10,7 @@ export function answerKind(a: { loading?: boolean; error?: unknown; empty?: bool
   if (e instanceof ApiError) {
     if (e.code === 'MODULE_NOT_ENABLED') return 'moduleOff';
     if (e.code === 'FORBIDDEN' || e.code === 'CHANNEL_NOT_ALLOWED') return 'denied';
-    if (e.code === 'REPORT_TIMEOUT') return 'timeout';
+    if (e.code === 'REPORT_TIMEOUT' || e.code === 'TIMEOUT') return 'timeout';
     if (opts.card && e.code === 'NOT_FOUND') return 'notForChoice';
   }
   if (e) return 'error';

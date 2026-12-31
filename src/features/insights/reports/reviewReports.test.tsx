@@ -165,6 +165,20 @@ describe('W5 review: answers, order, pages, search, chart', () => {
     fireEvent.click(within(head).getByRole('button'));
     await waitFor(() => expect(run).toHaveBeenLastCalledWith('RPT-01', expect.objectContaining({ sort: { key: 'day', dir: 'ASC' } })));
   });
+  it('a number filter waits until typing stops: one run for "480", not three; a number out of its range is not sent', async () => {
+    const run = vi.fn(async () => answer());
+    renderPage({ definition: async () => DEF, run });
+    await screen.findByText('Asha');
+    const box = screen.getByLabelText('At least minutes');
+    for (const v of ['4', '48', '480']) fireEvent.change(box, { target: { value: v } });
+    expect(box).toHaveValue(480);
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(run).toHaveBeenLastCalledWith('RPT-01', expect.objectContaining({ filters: expect.objectContaining({ min: 480 }) }));
+    fireEvent.change(box, { target: { value: '9999' } });
+    await new Promise((r) => setTimeout(r, 450));
+    expect(run).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByTestId('go-back'));
+  });
   it('RR3 a page past the end: not "no rows for these filters", and a way to the last page', async () => {
     const run = vi.fn(async (_c: string, x: ReportRunRequest) => (x.page! > 1 ? answer({ rows: [], pagination: { page: x.page, pageSize: 25, total: 2 } }) : answer()));
     renderPage({ definition: async () => DEF, run }, '/org/reports/view/RPT-01?page=9');

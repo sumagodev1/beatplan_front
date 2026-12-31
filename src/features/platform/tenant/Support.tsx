@@ -38,7 +38,7 @@ export function SupportPanel({ tenantId, onChanged }: { tenantId: string; onChan
   const [revoking, setRevoking] = useState<SupportGrantRow | null>(null);
   const okMinutes = minutes !== null && minutes >= 15 && minutes <= 480;
   const userId = platformAuth.use((s) => s.user?.id ?? null);
-  const active = grants.data ? ownActiveGrant(grants.data.rows, userId) : null;
+  const active = grants.current ? ownActiveGrant(grants.current.rows, userId) : null;
 
   return (
     <>
@@ -58,16 +58,16 @@ export function SupportPanel({ tenantId, onChanged }: { tenantId: string; onChan
             {t('sa.support.grant')}
           </WriteButton>
         }
-        footer={grants.data ? <Pager page={grants.page} pageSize={grants.data.pageSize} total={grants.data.total} hasMore={grants.data.hasMore} onPage={grants.setPage} className="p-0" /> : undefined}
+        footer={grants.current ? <Pager page={grants.page} pageSize={grants.current.pageSize} total={grants.current.total} hasMore={grants.current.hasMore} onPage={grants.setPage} className="p-0" /> : undefined}
       >
         {grants.error ? (
           <ErrorState error={grants.error} onRetry={grants.reload} />
-        ) : !grants.data ? (
+        ) : !grants.current ? (
           <LoadingState />
-        ) : grants.data.rows.length === 0 ? (
+        ) : grants.current.rows.length === 0 ? (
           <EmptyState icon={LifeBuoy} title={t('sa.support.none')} compact />
         ) : (
-          <GrantTable rows={grants.data.rows} onRevoke={setRevoking} />
+          <GrantTable rows={grants.current.rows} onRevoke={setRevoking} />
         )}
       </Panel>
       <ReasonDialog

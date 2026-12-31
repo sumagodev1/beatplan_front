@@ -24,6 +24,8 @@ import {
 } from './schemas';
 
 const enc = encodeURIComponent;
+/** Figures of many people take longer than a list; after this the page says so and offers narrower filters. */
+export const RUN_TIMEOUT_MS = 60_000;
 
 export function reportsApiFor(client: () => HttpClient) {
   return {
@@ -31,7 +33,7 @@ export function reportsApiFor(client: () => HttpClient) {
     list: async (): Promise<ReportList> => (await client().get('/reports', { schema: reportListSchema })).data,
     definition: async (code: string): Promise<ReportDefinition> => (await client().get(`/reports/${enc(code)}`, { schema: reportDefinitionSchema })).data,
     run: async (code: string, body: ReportRunRequest, signal?: AbortSignal): Promise<ReportResult> =>
-      (await client().post(`/reports/${enc(code)}/run`, body, { schema: reportResultSchema, signal })).data,
+      (await client().post(`/reports/${enc(code)}/run`, body, { schema: reportResultSchema, signal, timeoutMs: RUN_TIMEOUT_MS })).data,
     /** The organization's settings of every report, hidden ones too (`dashboard.template.manage`). */
     settings: async (): Promise<ReportSettings[]> => (await client().get('/admin/reports', { schema: z.array(reportSettingsSchema) })).data,
     updateSettings: async (code: string, body: ReportSettingsRequest): Promise<ReportSettings> => (await client().patch(`/admin/reports/${enc(code)}`, body, { schema: reportSettingsSchema })).data,

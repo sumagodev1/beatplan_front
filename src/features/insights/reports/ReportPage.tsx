@@ -16,7 +16,7 @@
  *   REPORT_TIMEOUT: narrow the filters), busy (429 TOO_MANY_RUNNING: try again shortly), a period longer than allowed
  *   (`maxDays`, also when the server says so), sorting by a column I may not see (403 FIELD_NOT_ALLOWED).
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { CalendarClock, Columns3, FileBarChart, FileDown, FileQuestion, RefreshCcw, RotateCcw, Timer, Undo2 } from 'lucide-react';
 import { ApiError } from '@/api';
@@ -256,26 +256,38 @@ function SavedReportView({ def, s, ready, backTo, api }: { def: ReportDefinition
   );
 }
 
+/** A number is sent a moment after typing stops, like the search: each run is work for the server, and only two may run at once. */
+function NumberFilter({ id, field, value, onChange }: { id: string; field: ReportFilterField; value: number | undefined; onChange: (v: number | undefined) => void }) {
+  const inUse = value === undefined ? '' : String(value);
+  const [text, setText] = useState(inUse);
+  // the address changed the number (Back, a link, "clear filters"): the box shows it
+  const [seen, setSeen] = useState(inUse);
+  if (seen !== inUse) {
+    setSeen(inUse);
+    setText(inUse);
+  }
+  const send = useRef(onChange);
+  useEffect(() => {
+    send.current = onChange;
+  });
+  const { min, max } = field;
+  useEffect(() => {
+    if (text === inUse) return;
+    const n = text === '' ? undefined : Number(text);
+    if (n !== undefined && !(Number.isInteger(n) && (min === undefined || n >= min) && (max === undefined || n <= max))) return;
+    const timer = setTimeout(() => send.current(n), 350);
+    return () => clearTimeout(timer);
+  }, [text, inUse, min, max]);
+  return <Input id={id} type="number" inputMode="numeric" min={min} max={max} value={text} onChange={(e) => setText(e.target.value)} />;
+}
+
 function OwnFilter({ field, value, onChange }: { field: ReportFilterField; value: unknown; onChange: (v: string[] | number | boolean | undefined) => void }) {
   const id = `report-own-${field.key}`;
   if (field.kind === 'BOOLEAN') return <Switch checked={value === true} onChange={(on) => onChange(on || undefined)} label={field.label} size="sm" />;
   if (field.kind === 'NUMBER')
     return (
       <Field label={field.label} htmlFor={id}>
-        <Input
-          id={id}
-          type="number"
-          inputMode="numeric"
-          min={field.min}
-          max={field.max}
-          value={typeof value === 'number' ? String(value) : ''}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (!v) return onChange(undefined);
-            const n = Number(v);
-            if (Number.isInteger(n) && (field.min === undefined || n >= field.min) && (field.max === undefined || n <= field.max)) onChange(n);
-          }}
-        />
+        <NumberFilter id={id} field={field} value={typeof value === 'number' ? value : undefined} onChange={onChange} />
       </Field>
     );
   const options = (field.options ?? []).map((o) => ({ value: o.value, label: o.label }));

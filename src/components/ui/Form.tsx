@@ -261,6 +261,7 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
       <button
         type="button"
         aria-haspopup="listbox"
+        aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((o) => !o)}
         className={cn(control, 'flex min-h-9 flex-wrap items-center gap-1 py-1 pr-8 text-left')}
@@ -287,11 +288,12 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
         <ChevronDown size={15} className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-ink-4" aria-hidden />
       </button>
       {open && (
-        <div id={id} role="listbox" className="absolute z-40 mt-1 w-full min-w-56 animate-fade-in rounded-xl border border-line bg-surface p-1 shadow-pop">
+        <div id={id} className="absolute z-40 mt-1 w-full min-w-56 animate-fade-in rounded-xl border border-line bg-surface p-1 shadow-pop">
           {options.length > 7 && (
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter…" className="mb-1 h-8 w-full rounded-md border border-line px-2 text-[13px] focus:outline-none" />
           )}
-          <div className="max-h-60 overflow-y-auto">
+          {/* the list holds options only: the filter field and "No matches" are beside it (axe: aria-required-children) */}
+          <div role={filtered.length ? 'listbox' : undefined} aria-label={filtered.length ? placeholder : undefined} aria-multiselectable={filtered.length ? true : undefined} className="max-h-60 overflow-y-auto">
             {filtered.map((o) => (
               <button
                 key={o.value}

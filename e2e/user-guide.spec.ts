@@ -449,13 +449,18 @@ const READING: { portal: Portal; guide: string; steps: [string, string][] }[] = 
   { portal: 'ORG', guide: 'calendar', steps: [['view', id('cal-view')], ['who', id('cal-subject')], ['layers', id('cal-layers')], ['day', id('cal-grid')]] },
   { portal: 'MANAGER', guide: 'map', steps: [['day', id('map-date')], ['layers', id('map-layers')], ['area', id('map-area')], ['list', id('map-list')]] },
   { portal: 'EMPLOYEE', guide: 'myCalendar', steps: [['view', id('cal-view')], ['layers', id('cal-layers')], ['day', id('cal-grid')]] },
+  { portal: 'ORG', guide: 'board', steps: [['period', id('board-top')], ['cards', id('board')], ['mine', id('board-arrange')]] },
+  { portal: 'EMPLOYEE', guide: 'board', steps: [['period', id('board-top')], ['cards', id('board')], ['mine', id('board-arrange')]] },
+  { portal: 'ORG', guide: 'achievement', steps: [['tab', '[role="tab"][data-tab="achievement"]'], ['who', id('p8-achievement-node')], ['read', id('p8-achievement')]] },
+  { portal: 'EMPLOYEE', guide: 'myTargets', steps: [['period', id('p8-my-targets-kind')], ['read', id('p8-my-targets')], ['notice', '']] },
+  { portal: 'EMPLOYEE', guide: 'phone', steps: [['reopen', ''], ['consent', ''], ['night', ''], ['lock', ''], ['unlock', '']] },
 ];
 for (const f of READING) {
   test(`${f.portal} ${f.guide}: every step finds its part on the real page`, async ({ page }, info) => {
     const errors = trackErrors(page);
     await start(page, f.guide, HOME[f.portal], f.portal);
     for (const [i, [step, target]] of f.steps.entries()) {
-      await atStep(page, step, target);
+      await atStep(page, step, target || undefined);
       if (i === 0) {
         await reviewShot(page, info, `guide-${f.portal}-${f.guide}`);
         expect(await axeScan(page)).toEqual([]);
@@ -468,6 +473,59 @@ for (const f of READING) {
     expect(errors()).toEqual([]);
   });
 }
+
+test('report: the click on a report moves the guide on, then filters, columns, lines and the file', async ({ page }) => {
+  await start(page, 'report');
+  await atStep(page, 'pick', id('reports-catalogue'));
+  await page.getByTestId('reports-catalogue').getByRole('link').first().click();
+  await atStep(page, 'filters', id('report-filters'));
+  for (const [step, target] of [['columns', 'report-columns'], ['table', 'report-table'], ['save', 'report-view'], ['export', 'report-export']]) {
+    await next(page);
+    await atStep(page, step, id(target));
+  }
+  await next(page);
+  await atStep(page, 'files');
+  await expect(page).toHaveURL(/\/org\/reports\/exports$/);
+});
+
+test('builder: choose data and a column, look at the result, save and export', async ({ page }) => {
+  await start(page, 'builder');
+  await atStep(page, 'data', id('builder-data'));
+  await page.getByTestId('builder-data').selectOption('customer');
+  await next(page);
+  await atStep(page, 'columns', id('builder-add-column'));
+  await page.getByTestId('builder-add-column').selectOption('name');
+  await next(page);
+  await atStep(page, 'filters', id('builder-add-filter'));
+  await next(page);
+  await atStep(page, 'run', id('builder-run'));
+  await page.getByTestId('builder-run').click();
+  await next(page);
+  await atStep(page, 'save', id('builder-view-actions'));
+  await next(page);
+  await atStep(page, 'export', id('builder-export'));
+});
+
+test('dashboards: choose one, then its cards, a new card and saving', async ({ page }) => {
+  await start(page, 'dashboards');
+  await atStep(page, 'pick', id('dash-templates'));
+  await page.getByTestId('dash-templates').getByRole('button').first().click();
+  for (const [step, target] of [['cards', 'dash-cards'], ['add', 'dash-add'], ['save', 'dash-save']]) {
+    await next(page);
+    await atStep(page, step, id(target));
+  }
+});
+
+test('closing a week: the week, its figures, the button and what follows', async ({ page }) => {
+  await start(page, 'weekClose');
+  await atStep(page, 'week', id('p8-close-period'));
+  await next(page);
+  await atStep(page, 'look', id('p8-close-table'));
+  await next(page);
+  await atStep(page, 'close', id('p8-close-week'));
+  await next(page);
+  await atStep(page, 'after');
+});
 
 test('each portal has its own guides, and only those the person may finish', async ({ page }, info) => {
   await actAs(page, 'ORG');

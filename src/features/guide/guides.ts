@@ -13,19 +13,27 @@ import {
   Calendar,
   CalendarCheck,
   CalendarOff,
+  ClipboardCheck,
   Clock3,
   Construction,
+  FileBarChart,
   Inbox,
   Layers,
+  LayoutDashboard,
+  LayoutTemplate,
   ListTodo,
+  Lock,
   Map as MapIcon,
   Receipt,
   Route,
   Send,
   Settings2,
   ShieldCheck,
+  Smartphone,
   Store,
+  TrendingUp,
   UserPlus,
+  Wand2,
 } from 'lucide-react';
 import type { MessageKey } from '@/i18n';
 import type { PortalKey } from '@/store/session';
@@ -122,6 +130,72 @@ const mapGuide = (base: string): Guide => ({
   ],
 });
 
+/** Phase 11 W6: the dashboard of a portal, from the cards the organization chose for it. */
+const boardGuide = (home: string, perm: readonly string[]): Guide => ({
+  id: 'board',
+  icon: LayoutDashboard,
+  perm,
+  steps: [
+    { key: 'period', screen: '', to: home, targets: [id('board-top')] },
+    { key: 'cards', screen: '', targets: [id('board')] },
+    { key: 'mine', screen: '', targets: [id('board-arrange')], labels: { mine: 'insights.dash.mine' } },
+  ],
+});
+
+/** Phase 11 W3–W5: a standard report, from the list to the file. */
+const EXPORT = ['report.export.run'];
+const reportGuide = (base: string): Guide => ({
+  id: 'report',
+  icon: FileBarChart,
+  perm: ['report.standard.view'],
+  steps: [
+    { key: 'pick', screen: 'reports', to: `${base}/reports`, targets: [id('reports-catalogue')], labels: { mine: 'insights.reports.tab.mine', shared: 'insights.reports.tab.shared' } },
+    { key: 'filters', screen: 'reports/view/:reportCode', targets: [id('report-filters')] },
+    { key: 'columns', screen: 'reports/view/:reportCode', targets: [id('report-columns')] },
+    { key: 'table', screen: 'reports/view/:reportCode', targets: [id('report-table')] },
+    { key: 'save', screen: 'reports/view/:reportCode', targets: [id('report-view')], perm: ['report.builder.use'], labels: { save: 'insights.views.save' } },
+    { key: 'export', screen: 'reports/view/:reportCode', targets: [id('report-export')], perm: EXPORT, labels: { export: 'insights.export.dialog.open' } },
+    { key: 'files', screen: 'reports/exports', to: `${base}/reports/exports`, targets: [], perm: EXPORT, labels: { download: 'insights.export.download' } },
+  ],
+});
+
+/** Phase 8 and 11: closing a week, for those who may close one. */
+const weekCloseGuide = (base: string): Guide => ({
+  id: 'weekClose',
+  icon: Lock,
+  perm: PERMS8.periodClose,
+  steps: [
+    { key: 'week', screen: 'week-closure', to: `${base}/week-closure`, targets: [id('p8-close-period')] },
+    { key: 'look', screen: 'week-closure', targets: [id('p8-close-table')] },
+    { key: 'close', screen: 'week-closure', targets: [id('p8-close-week')], labels: { close: 'p8.close.close' } },
+    { key: 'after', screen: 'week-closure', targets: [], labels: { closed: 'p8.close.tab.closed' } },
+  ],
+});
+
+/** Phase 11 B10: who is behind their target; the notice about it opens the same page. */
+const achievementGuide = (base: string): Guide => ({
+  id: 'achievement',
+  icon: TrendingUp,
+  perm: PERMS8.targetView,
+  steps: [
+    { key: 'tab', screen: 'targets', to: `${base}/targets?tab=achievement`, targets: [tab('achievement')], labels: { tab: 'p8.targets.tab.achievement' } },
+    { key: 'who', screen: 'targets', targets: [id('p8-achievement-node')] },
+    { key: 'read', screen: 'targets', targets: [id('p8-achievement')] },
+  ],
+});
+
+/** Phase 11 B5 and B6d: visits moved to another day, and places that are not shown. */
+const visitGuide = (base: string): Guide => ({
+  id: 'visit',
+  icon: ClipboardCheck,
+  perm: PERMS9.visitView,
+  steps: [
+    { key: 'day', screen: 'visits', to: `${base}/visits`, targets: [id('p9-visit-date'), id('p9-visit-summary')], labels: { moved: 'p11.vis.moved' } },
+    { key: 'pick', screen: 'visits', targets: [id('p9-visits')] },
+    { key: 'look', screen: 'visits/:id', targets: [id('p9-visit-detail')], labels: { hidden: 'p11.place.hidden' } },
+  ],
+});
+
 const ORG_GUIDES: readonly Guide[] = [
   {
     id: 'orgSetup',
@@ -198,6 +272,35 @@ const ORG_GUIDES: readonly Guide[] = [
   planGuide('/org', 'beat-plans'),
   calendarGuide('/org'),
   mapGuide('/org'),
+  boardGuide('/org', ['dashboard.org.view']),
+  visitGuide('/org'),
+  achievementGuide('/org'),
+  weekCloseGuide('/org'),
+  reportGuide('/org'),
+  {
+    id: 'builder',
+    icon: Wand2,
+    perm: ['report.builder.use'],
+    steps: [
+      { key: 'data', screen: 'reports/builder', to: '/org/reports/builder', targets: [id('builder-data')] },
+      { key: 'columns', screen: 'reports/builder', targets: [id('builder-add-column'), id('builder-add-group')] },
+      { key: 'filters', screen: 'reports/builder', targets: [id('builder-add-filter')] },
+      { key: 'run', screen: 'reports/builder', targets: [id('builder-run')], labels: { run: 'insights.builder.run' } },
+      { key: 'save', screen: 'reports/builder', targets: [id('builder-view-actions')], labels: { save: 'insights.views.save' } },
+      { key: 'export', screen: 'reports/builder', targets: [id('builder-export')], perm: EXPORT, labels: { export: 'insights.export.dialog.open' } },
+    ],
+  },
+  {
+    id: 'dashboards',
+    icon: LayoutTemplate,
+    perm: ['dashboard.template.manage'],
+    steps: [
+      { key: 'pick', screen: 'settings/dashboards', to: '/org/settings/dashboards', targets: [id('dash-templates')] },
+      { key: 'cards', screen: 'settings/dashboards', targets: [id('dash-cards')] },
+      { key: 'add', screen: 'settings/dashboards', targets: [id('dash-add')] },
+      { key: 'save', screen: 'settings/dashboards', targets: [id('dash-save')], labels: { save: 'st.save' } },
+    ],
+  },
 ];
 
 /** Stands for the platform roles that may change things (`canWritePlatform`); the others get no guides. */
@@ -264,7 +367,7 @@ const MANAGER_GUIDES: readonly Guide[] = [
     steps: [
       { key: 'inbox', screen: 'approvals', to: '/mgr/approvals', targets: [tab('mine')], labels: { mine: 'ai.box.mine' } },
       { key: 'pick', screen: 'approvals', targets: [id('ai-list')], follow: true },
-      { key: 'check', screen: 'approvals', targets: [id('ai-detail')] },
+      { key: 'check', screen: 'approvals', targets: [id('ai-detail')], labels: { hidden: 'p11.place.hidden' } },
       { key: 'decide', screen: 'approvals', targets: [id('ai-actions')], labels: { approve: 'ai.approve', reject: 'ai.reject', back: 'ai.return' } },
     ],
   },
@@ -304,6 +407,11 @@ const MANAGER_GUIDES: readonly Guide[] = [
   },
   calendarGuide('/mgr'),
   mapGuide('/mgr'),
+  boardGuide('/mgr', ['dashboard.team.view', 'portal.manager.access']),
+  visitGuide('/mgr'),
+  achievementGuide('/mgr'),
+  weekCloseGuide('/mgr'),
+  reportGuide('/mgr'),
 ];
 
 const EMPLOYEE_GUIDES: readonly Guide[] = [
@@ -364,6 +472,30 @@ const EMPLOYEE_GUIDES: readonly Guide[] = [
     ],
   },
   calendarGuide('/me', true),
+  boardGuide('/me', [...Object.keys(CALENDAR_NEEDS), ...PERMS9.leaveRequest]),
+  {
+    id: 'myTargets',
+    icon: TrendingUp,
+    perm: PERMS8.targetView,
+    steps: [
+      { key: 'period', screen: 'targets', to: '/me/targets', targets: [id('p8-my-targets-kind')] },
+      { key: 'read', screen: 'targets', targets: [id('p8-my-targets')] },
+      { key: 'notice', screen: 'targets', targets: [] },
+    ],
+  },
+  {
+    // what the phone app says and does; the web can only tell it, so these steps point at nothing
+    id: 'phone',
+    icon: Smartphone,
+    perm: ['att.record.mark'],
+    steps: [
+      { key: 'reopen', screen: 'attendance', to: '/me/attendance', targets: [] },
+      { key: 'consent', screen: 'attendance', targets: [] },
+      { key: 'night', screen: 'attendance', targets: [] },
+      { key: 'lock', screen: 'attendance', targets: [] },
+      { key: 'unlock', screen: 'attendance', targets: [] },
+    ],
+  },
 ];
 
 export const GUIDES: Record<GuidePortal, readonly Guide[]> = {

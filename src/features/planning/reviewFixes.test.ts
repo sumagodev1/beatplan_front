@@ -233,6 +233,9 @@ describe('periods and formats (code review M4 / M9, UI review M7 / M8)', () => {
   it('number locale from the org locale / language; unknown currency → plain number (no invented INR)', () => {
     expect(numberLocaleOf('de-DE', 'en')).toBe('de-DE');
     expect(numberLocaleOf(null, 'mr')).toBe('mr-IN');
+    // the real server's organizations have `locale: 'en'`: the same grouping as in reports and notices
+    expect(numberLocaleOf('en', 'en')).toBe('en-IN');
+    expect(moneyFormatter(numberLocaleOf('en', 'en'), 'INR').format(800000)).toBe('₹8,00,000');
     expect(numberLocaleOf(null, null)).toBeUndefined();
     // the same digits as in reports and cards: Marathi alone would write १.५
     expect(new Intl.NumberFormat('mr-IN').format(1.5)).toBe('१.५');

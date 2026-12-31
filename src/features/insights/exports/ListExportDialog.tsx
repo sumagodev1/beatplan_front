@@ -30,7 +30,7 @@ import { platformErrorView } from '@/features/platform/errors';
 import { EXPORT_MAX_ROWS } from '@/features/platform/schemas';
 import { mayHaveBeenSaved } from '@/api/errors';
 import { exportsApi } from './api';
-import { DIRECT_ROUTE_MAX_ROWS, LIST_RIGHTS, quotaOf } from './model';
+import { DIRECT_ROUTE_MAX_ROWS, knownFormats, LIST_RIGHTS, quotaOf } from './model';
 import { useActor } from '@/features/rbac/hooks';
 import { grantWithin } from '@/features/rbac/channel';
 import type { CustomerExportFilters, ExportCreateRequest, ExportFormat, ExportList } from './schemas';
@@ -115,8 +115,8 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   const directMax = canJob ? switchAt : DIRECT_ROUTE_MAX_ROWS[list];
   // The formats: those the options name when a background export is possible (PDF only then, each with its own row
   // limit `maxRows`), else the direct route's CSV and Excel. A format whose limit is below the rows cannot be chosen.
-  const formatMax = new Map<ExportFormat, number>(canJob && o ? o.formats.map((f) => [f.format, f.maxRows]) : []);
-  const formats: ExportFormat[] = canJob && o ? o.formats.map((f) => f.format) : DIRECT_FORMATS;
+  const formatMax = new Map<ExportFormat, number>(canJob && o ? knownFormats(o.formats).map((f) => [f.format, f.maxRows]) : []);
+  const formats: ExportFormat[] = canJob && o ? knownFormats(o.formats).map((f) => f.format) : DIRECT_FORMATS;
   const within = (f: ExportFormat) => rows === null || !formatMax.has(f) || rows <= (formatMax.get(f) ?? 0);
   const fits = (f: ExportFormat) => narrower || within(f);
   // A choice that is not offered or does not fit falls back to the first one that does.

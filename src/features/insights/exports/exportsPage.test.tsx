@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router';
 import { ApiError } from '@/api/errors';
 import { useToasts } from '@/store/toast';
-import type { ExportJob, ExportOptions } from './schemas';
+import { exportJobSchema, type ExportJob, type ExportOptions } from './schemas';
 
 const api = { list: vi.fn(), options: vi.fn(), cancel: vi.fn(), download: vi.fn(), repeat: vi.fn() };
 vi.mock('./api', () => ({
@@ -187,5 +187,24 @@ describe('ExportsPage', () => {
     show();
     expect(await screen.findByTestId('exports-not-in-plan')).toHaveTextContent('not part of your organization’s plan');
     await screen.findByTestId('export-download');
+  });
+
+  it('files of reports, views and queries are listed with those of lists; a source, format or state of a later server too (GAPS 2026-12-31)', async () => {
+    // as the server sends them, read with the schema of the list
+    const raw = [
+      { ...job({ id: 'l' }), source: { list: 'CUSTOMERS' } },
+      { ...job({ id: 'r', title: 'Attendance' }), source: { report: 'RPT-01' } },
+      { ...job({ id: 'v', title: 'My week' }), source: { view: '0b0f2c5e-2a53-4a43-9d86-6e0d7f1f6f11' } },
+      { ...job({ id: 'q', title: 'Visits' }), source: { query: { dataset: 'visit', columns: [{ field: 'date' }] } } },
+      { ...job({ id: 'n', title: 'Later' }), source: { somethingNew: 1 }, format: 'ODS', status: 'PAUSED', orderApplied: 'LATER' },
+    ];
+    api.list.mockResolvedValue(raw.map((x) => exportJobSchema.parse(x)));
+    show();
+    expect(await screen.findByRole('heading', { name: 'Attendance' })).toBeInTheDocument();
+    for (const name of ['Customers', 'My week', 'Visits', 'Later']) expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+    const later = within(screen.getByTestId('export-n'));
+    expect(later.getByTestId('export-stage')).toHaveTextContent('State not known');
+    expect(later.getByText(/ODS/)).toBeInTheDocument();
+    expect(later.queryAllByRole('button')).toEqual([]);
   });
 });

@@ -12,14 +12,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isApiError } from '@/features/platform/errors';
 import { exportsApi } from './api';
 import { POLL_ACTIVE_MS, pollDelay } from './model';
-import type { ExportJob, ExportStatus } from './schemas';
+import type { ExportJob } from './schemas';
 
 export const POLL_MAX_MS = 60_000;
 const mayPass = (e: unknown) => !isApiError(e) || e.retryable || e.status === 0 || e.status === 429 || e.status >= 500;
 /** Wait after the n-th error in a row (n ≥ 1). */
 export const retryDelay = (n: number) => Math.min(POLL_MAX_MS, POLL_ACTIVE_MS * 2 ** n);
 
-export function useExportList(onAnswer: (list: ExportJob[], before: ReadonlyMap<string, ExportStatus>) => void) {
+export function useExportList(onAnswer: (list: ExportJob[], before: ReadonlyMap<string, ExportJob['status']>) => void) {
   const [jobs, setJobs] = useState<ExportJob[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   // The time of the last counted answer: a ready file past its end shows as expired until the next answer says so.
@@ -36,7 +36,7 @@ export function useExportList(onAnswer: (list: ExportJob[], before: ReadonlyMap<
     let seq = 0;
     let counted = 0;
     let failures = 0;
-    let before: ReadonlyMap<string, ExportStatus> = new Map();
+    let before: ReadonlyMap<string, ExportJob['status']> = new Map();
     const clear = () => {
       if (timer) clearTimeout(timer);
       timer = undefined;

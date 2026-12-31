@@ -43,6 +43,7 @@ import { toast } from '@/store/toast';
 import { attendanceApi, filesApi, type CorrectionCreate } from './api';
 import { useFileViewer } from './FileViewer';
 import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type ExportJob, type MyAttendanceDay, type RegisterDay } from './schemas';
+import { PlacesHidden } from './PlacesHidden';
 import { ATTENDANCE_FLAGS, codeWord, FlagBadges, requestTone, Tile, useData, useFieldFormat, useP9, useMyUserId } from './ui';
 import { visitsDoneText } from './visitsText';
 import { attendanceTotalsView, otherStatusCodes } from './attendanceTotals';
@@ -610,6 +611,7 @@ export function DayDrawer({ id, onClose, mine = false, onChanged }: { id: string
               { label: t('p9.att.visitsDay'), value: visitsDoneText(d.visits, d.visits.completed) },
             ]}
           />
+          {d.positionsHidden && <PlacesHidden />}
           {d.selfie && (
             <div className="flex items-center gap-2 text-sm">
               <span className="text-ink-2">{t('p9.att.selfie')}</span>

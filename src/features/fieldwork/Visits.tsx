@@ -24,6 +24,8 @@ import { visitsApi } from './api';
 import { FormAnswers } from '@/features/studio/FormAnswers';
 import { useFileViewer } from './FileViewer';
 import { VISIT_SOURCES, type VisitDetail, type VisitRow } from './schemas';
+import { PlacesHidden } from './PlacesHidden';
+import { distanceText } from './visitsText';
 import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths, useStateLabel, VISIT_FLAGS } from './ui';
 
 const FLAG_FILTERS = VISIT_FLAGS;
@@ -313,7 +315,7 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
                     v.radiusResult === 'NO_FIX' ? (
                       <span data-testid="p10-visit-nofix-detail">{noFixText(v.noFixReason)}</span>
                     ) : v.radiusResult ? (
-                      `${codeWord('radius', v.radiusResult)}${v.checkInDistanceM !== null ? ` · ${fmt.meters(v.checkInDistanceM)}` : ''}`
+                      `${codeWord('radius', v.radiusResult)}${v.checkInDistanceM !== null ? ` · ${distanceText(v, fmt.meters)}` : ''}`
                     ) : (
                       '—'
                     ),
@@ -326,6 +328,7 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
               ]}
             />
           </Card>
+          {v.positionsHidden && <PlacesHidden />}
           {(map.markers.length > 0 || checkIn) && (
             <div>
               <SimulatedMap

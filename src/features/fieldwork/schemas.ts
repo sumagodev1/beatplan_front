@@ -52,7 +52,7 @@ export const fileMetaSchema = z
   })
   .loose();
 export type FileMeta = z.infer<typeof fileMetaSchema>;
-export const downloadTicketSchema = z.object({ url: s, expiresAt: s }).loose();
+export const downloadTicketSchema = z.object({ url: s, expiresAt: s, /** B6d: this copy of a photo is without the place it was taken. */ positionRemoved: z.literal(true).optional() }).loose();
 
 /** §11.3 ExportJobView — the shared export job shape (attendance now; other exports with their modules). */
 export const EXPORT_STATUSES = ['QUEUED', 'RUNNING', 'DONE', 'FAILED'] as const;
@@ -319,6 +319,7 @@ export const attendanceDayDetailSchema = z
     day: attendanceRecordSchema,
     userId: s,
     userName: s,
+    positionsHidden: z.literal(true).optional(),
     events: z.array(attendanceEventSchema),
     corrections: z.array(correctionRowSchema),
     selfie: opt(fileMetaSchema),
@@ -593,6 +594,9 @@ const visitRowShape = {
   /** Phase 10 §11.8 (H8): why the check-in had no position (null: an older build did not say). */
   noFixReason: s.nullish(),
   checkInDistanceM: opt(n),
+  /** B6d (P11-B173): the distance of somebody whose places I may not see is rounded up to 100 m (`rounded`) or only "more than" (`over`). */
+  checkInDistanceRounded: z.literal(true).optional(),
+  checkInDistanceOver: z.literal(true).optional(),
   flags: z.array(s),
   participantCount: n,
   planItemId: opt(s),
@@ -659,6 +663,8 @@ export const visitDetailSchema = z
     checkOutLng: opt(n),
     clientCheckInAt: opt(s),
     clientCheckOutAt: opt(s),
+    /** B6d: places of this visit were left out, because I may not see where this person was. */
+    positionsHidden: z.literal(true).optional(),
     customer: z.object({ id: s, code: opt(s), name: s, lat: opt(n), lng: opt(n), address: opt(s) }).loose(),
     events: z.array(visitEventSchema),
     outcomes: z.array(visitOutcomeSchema),
@@ -735,6 +741,7 @@ export const taskDetailSchema = z
     attachments: z.array(fileMetaSchema),
     evidenceRule: taskEvidenceRuleSchema,
     customData: anyRecord,
+    positionsHidden: z.literal(true).optional(),
   })
   .loose();
 export type TaskDetail = z.infer<typeof taskDetailSchema>;
@@ -804,6 +811,7 @@ const claimShape = {
   /** §11.12: `allowsItemAdjustments` marks the moves that take per-item approved amounts. */
   actions: z.array(z.object({ action: s, to: s, labels: reqLabels, reasonRequired: b, allowsItemAdjustments: b }).loose()),
   customData: anyRecord,
+  positionsHidden: z.literal(true).optional(),
 };
 /** §11.8 ExpenseClaim (row + items + actions). */
 export const claimSchema = z.object(claimShape).loose();

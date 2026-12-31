@@ -52,7 +52,8 @@ export function SupportPanel({ tenantId, onChanged }: { tenantId: string; onChan
             variant="primary"
             icon={LifeBuoy}
             onClick={() => setGranting(true)}
-            disabled={Boolean(active)}
+            // Until the list is here nobody knows whether access runs already.
+            disabled={!grants.current || Boolean(active)}
             title={active ? t('sa.support.activeAlready', { until: fmtDateTime(active.expiresAt) }) : undefined}
           >
             {t('sa.support.grant')}

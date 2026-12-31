@@ -354,6 +354,11 @@ const landed = (m: Module) => (m.pairs.length ? m.pairs.some(([n]) => Boolean(al
  * web reads them as "not moved" / "not counted". Exactly these places; everywhere else a required field stays required.
  */
 const READ_FROM_OLDER_SERVERS = new Set(['VisitRow.moved', 'VisitDetail.moved', 'VisitSummary.rejected']);
+/**
+ * Codes the web has words for before every server sends them (B6b, joint8): the web goes live first. Exactly these; any
+ * other difference stays red, and so does a server that sends the code while the web doesn't know it.
+ */
+const KNOWN_BEFORE_THE_SERVER: Record<string, string[]> = { 'LocationAccessAuditRow.kind': ['FORM_ANSWER'] };
 
 describe.skipIf(!available)('Phase 9 web ↔ backend contract (docs/openapi.json, landed modules)', () => {
   it('reports which Phase 9 modules have landed', () => {
@@ -382,7 +387,8 @@ describe.skipIf(!available)('Phase 9 web ↔ backend contract (docs/openapi.json
           const diffs: string[] = [];
           for (const [k, raw] of Object.entries(props)) {
             const server = serverEnumOf(raw);
-            const web = enumOf(shape[k]);
+            const early = KNOWN_BEFORE_THE_SERVER[`${name}.${k}`] ?? [];
+            const web = enumOf(shape[k])?.filter((x) => !early.includes(x) || !server || server.includes(x)) ?? null;
             if (!server && !web) continue;
             if (!server || !web || [...server].sort().join() !== [...web].sort().join()) diffs.push(`${k}: server ${JSON.stringify(server)} web ${JSON.stringify(web)}`);
           }

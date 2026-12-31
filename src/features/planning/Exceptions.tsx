@@ -7,7 +7,7 @@
  * stays on record. A carry-forward waiting for approval blocks other actions (409 APPROVAL_PENDING).
  */
 import { reasonText } from '@/features/handover/systemReason';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useP8Paths } from './paths';
 import { AlertTriangle, CalendarClock, ListChecks, UserMinus } from 'lucide-react';
@@ -82,7 +82,11 @@ export default function ExceptionsPage() {
     [kind, status, mine, f('user')],
     [page, setPage],
   );
+  // Only the answer of the filters chosen now: its rows can be ticked and acted on.
+  const shown = list.current;
   const [selected, setSelected] = useState<string[]>([]);
+  // Rows ticked on other pages are kept with the action's figures ("select all matching", UI review L13); this page's rows are always fresh.
+  const [picked, setPicked] = useState<Map<string, ExceptionRow>>(new Map());
   // UI review M3: a notification link opens the exception (`?exception=<id>`); the drawer loads and checks it.
   const [openId, setOpenId] = useState<string | null>(() => params.get('exception'));
   const [bulk, setBulk] = useState<ExceptionAction | null>(null);
@@ -120,11 +124,26 @@ export default function ExceptionsPage() {
     ],
     [fmt, term],
   );
-  const rowsAll = list.data?.rows ?? [];
-  // Rows picked across pages ("select all matching", UI review L13) are kept here; this page's rows are always fresh.
-  const [picked, setPicked] = useState<Map<string, ExceptionRow>>(new Map());
+  const rowsAll = shown?.rows ?? [];
   const known = new Map([...picked, ...rowsAll.map((r) => [r.id, r] as const)]);
   const selRows = selected.flatMap((id) => (known.has(id) ? [known.get(id)!] : []));
+  const choose = (ids: string[]) => {
+    setSelected(ids);
+    setPicked((m) => {
+      const n = new Map([...m].filter(([id]) => ids.includes(id)));
+      for (const r of rowsAll) if (ids.includes(r.id)) n.set(r.id, r);
+      return n;
+    });
+  };
+  // Other filters show other work: what was ticked before is not ticked any more.
+  const filters = JSON.stringify([kind, status, mine, f('user'), waitingView]);
+  const filtersNow = useRef(filters);
+  useEffect(() => {
+    filtersNow.current = filters;
+    setSelected([]);
+    setPicked(new Map());
+    setBulk(null);
+  }, [filters]);
   const [selectingAll, setSelectingAll] = useState(false);
   const selectAllMatching = async () => {
     setSelectingAll(true);
@@ -136,6 +155,7 @@ export default function ExceptionsPage() {
         if (!r.hasMore && (r.total == null || all.length >= r.total)) break;
         if (!r.rows.length) break;
       }
+      if (filtersNow.current !== filters) return;
       setPicked(new Map(all.map((r) => [r.id, r])));
       setSelected(all.map((r) => r.id));
     } catch (e) {
@@ -146,8 +166,8 @@ export default function ExceptionsPage() {
   };
   // Bulk actions: those the server allows on every selected row (escalation is one at a time).
   const bulkActions = commonExceptionActions(selRows).filter((a) => a !== 'ESCALATE');
-  const actionLabel = useActionLabel(selRows.length ? selRows : (list.data?.rows ?? []));
-  const total = list.data?.total ?? null;
+  const actionLabel = useActionLabel(selRows.length ? selRows : rowsAll);
+  const total = shown?.total ?? null;
   if (!p.exceptionView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'exception.record.view' } }} />;
   const byKind: Partial<Record<ExceptionKind, number>> = counts.data?.byKind ?? {};
   return (
@@ -251,27 +271,27 @@ export default function ExceptionsPage() {
               ))}
             </div>
           )}
-          {list.error && !list.data ? (
+          {list.error && !shown ? (
             <ErrorState error={list.error} onRetry={list.reload} />
-          ) : !list.data ? (
+          ) : !shown ? (
             <LoadingState />
-          ) : list.data.rows.length === 0 ? (
+          ) : shown.rows.length === 0 ? (
             <EmptyState icon={ListChecks} title={t('p8.exc.empty')} description={t('p8.exc.emptyHint')} />
           ) : (
             <div data-testid="p8-exc-list">
               <DataTable
-                rows={list.data.rows}
+                rows={shown.rows}
                 columns={cols}
                 rowKey={(r) => r.id}
                 pageSize={100}
                 selectable={p.exceptionAction}
                 selected={selected}
-                onSelectedChange={setSelected}
+                onSelectedChange={choose}
                 sortMode="none"
                 onRowClick={(r) => setOpenId(r.id)}
                 rowLabel={(r) => t('p8.exc.open', { name: r.customerName ?? '—', date: fmt.date(r.date) })}
               />
-              <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
+              <Pager page={list.page} pageSize={shown.pageSize} total={shown.total} hasMore={shown.hasMore} onPage={list.setPage} />
             </div>
           )}
           {openId && <ExceptionDrawer id={openId} onClose={() => setOpenId(null)} onChanged={reloadAll} />}

@@ -261,10 +261,13 @@ function NumberFilter({ id, field, value, onChange }: { id: string; field: Repor
   const inUse = value === undefined ? '' : String(value);
   const [text, setText] = useState(inUse);
   // the address changed the number (Back, a link, "clear filters"): the box shows it
+  // A change that is the box's own number coming back is not taken over: a digit typed meanwhile stays (as in the search).
   const [seen, setSeen] = useState(inUse);
+  const [sent, setSent] = useState<string | null>(null);
   if (seen !== inUse) {
     setSeen(inUse);
-    setText(inUse);
+    setSent(null);
+    if (inUse !== sent) setText(inUse);
   }
   const send = useRef(onChange);
   useEffect(() => {
@@ -272,10 +275,13 @@ function NumberFilter({ id, field, value, onChange }: { id: string; field: Repor
   });
   const { min, max } = field;
   useEffect(() => {
-    if (text === inUse) return;
     const n = text === '' ? undefined : Number(text);
+    if ((n === undefined ? '' : String(n)) === inUse) return;
     if (n !== undefined && !(Number.isInteger(n) && (min === undefined || n >= min) && (max === undefined || n <= max))) return;
-    const timer = setTimeout(() => send.current(n), 350);
+    const timer = setTimeout(() => {
+      setSent(n === undefined ? '' : String(n));
+      send.current(n);
+    }, 350);
     return () => clearTimeout(timer);
   }, [text, inUse, min, max]);
   return <Input id={id} type="number" inputMode="numeric" min={min} max={max} value={text} onChange={(e) => setText(e.target.value)} />;
@@ -334,6 +340,8 @@ function RunAnswer({
   const [sentQ, setSentQ] = useState<string | null>(null);
   if (seenQ !== s.q) {
     setSeenQ(s.q);
+    // once only: the same search coming by Back or a link later is taken over
+    setSentQ(null);
     if (s.q !== sentQ && q.trim() !== s.q) setQ(s.q);
   }
   // the search is sent a moment after typing stops

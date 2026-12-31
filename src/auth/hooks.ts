@@ -44,6 +44,9 @@ export function useAsync<T>(fn: (() => Promise<T>) | null, deps: unknown[]): Asy
   useEffect(() => {
     const run = fnRef.current;
     if (!run) {
+      // Nothing to ask for this choice: neither an error of before nor an answer still on its way belongs to it.
+      seq.current++;
+      setError(null);
       setLoading(false);
       return;
     }

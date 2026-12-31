@@ -168,7 +168,7 @@ export default function RoleEditorPage() {
         ))}
       {tab === 'details' && <DetailsForm key={`${r.id}:${r.version}`} role={r} canManage={canManage} onSaved={after} />}
       {tab === 'holders' && <RoleHolders role={r} />}
-      {tab === 'policy' && <RolePolicy role={r} canEdit={canPolicy} />}
+      {tab === 'policy' && <RolePolicy key={r.id} role={r} canEdit={canPolicy} />}
       {tab === 'history' && <RoleHistory roleId={r.id} version={r.version} />}
 
       {dialog === 'confirm' && <ConfirmChannelDialog role={r} onClose={() => setDialog(null)} onDone={after} onStale={() => (setFresh(null), role.reload())} />}

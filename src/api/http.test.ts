@@ -256,6 +256,21 @@ describe('429 TOO_MANY_RUNNING (P11-K81: cards, /kpis, calendar, map)', () => {
     expect((await api.post('/kpis/values', {})).data).toEqual({ items: [] });
   });
 
+  it('the real server gives every 429 the header 60: the wait in the details counts (joined server, 31 December)', async () => {
+    const sleep = vi.fn((_ms: number) => Promise.resolve());
+    const real = (after: number) => jsonResponse(429, fail('RATE_LIMITED', 'Too many reports are running. Please wait a moment', { retryable: true, details: { reason: 'TOO_MANY_RUNNING', scope: 'PERSON', max: 2, retryAfterSeconds: after } }), { 'Retry-After': '60' });
+    const { fetch, calls } = mockFetch(real(5), jsonResponse(200, ok({ rows: [] })));
+    expect((await client(fetch, { sleep, maxRetries: 2 }).post('/reports/RPT-14/run', {})).data).toEqual({ rows: [] });
+    expect(calls).toHaveLength(2);
+    expect(sleep.mock.calls[0][0]).toBeGreaterThanOrEqual(5000);
+    expect(sleep.mock.calls[0][0]).toBeLessThanOrEqual(6000);
+    // too many sign-in codes: 15 minutes, not one
+    expect((await caught(client(mockFetch(real(900)).fetch, { sleep, maxRetries: 0 }).get('/x'))).retryAfterSeconds).toBe(900);
+    // a gateway's 429 has only the header
+    const bare = mockFetch(jsonResponse(429, fail('RATE_LIMITED', 'Slow down', { retryable: true }), { 'Retry-After': '30' }));
+    expect((await caught(client(bare.fetch, { sleep, maxRetries: 0 }).get('/x'))).retryAfterSeconds).toBe(30);
+  });
+
   it('other 429s keep the usual retries', async () => {
     for (const reason of [null, 'TOO_MANY_WAITING']) {
       const { fetch, calls } = mockFetch(tooMany(reason), tooMany(reason), tooMany(reason));

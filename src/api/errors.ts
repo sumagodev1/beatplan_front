@@ -80,7 +80,7 @@ export interface ApiErrorInit {
   retryable?: boolean;
   requestId?: string;
   cause?: unknown;
-  /** The response's `Retry-After` header in seconds (wins over `details.retryAfterSeconds`). */
+  /** The response's `Retry-After` header in seconds (see ApiError.retryAfterSeconds). */
   retryAfterSeconds?: number;
 }
 
@@ -103,12 +103,17 @@ export class ApiError extends Error {
     this.retryAfterHeader = init.retryAfterSeconds;
   }
 
-  /** Seconds to wait before retrying: the `Retry-After` header, else `details.retryAfterSeconds` (RATE_LIMITED / ACCOUNT_LOCKED / SERVER_BUSY). */
+  /**
+   * Seconds to wait before retrying: the `Retry-After` header, else `details.retryAfterSeconds` (ACCOUNT_LOCKED /
+   * SERVER_BUSY). RATE_LIMITED the other way round: the server gives every 429 the header 60, and the real wait (5 s for
+   * reports, 15 min after too many codes) only in its details.
+   */
   get retryAfterSeconds(): number | undefined {
-    if (this.retryAfterHeader !== undefined && this.retryAfterHeader > 0) return this.retryAfterHeader;
     const d = this.details as { retryAfterSeconds?: unknown } | undefined;
-    const n = d && typeof d === 'object' ? Number(d.retryAfterSeconds) : NaN;
-    return Number.isFinite(n) && n > 0 ? n : undefined;
+    const said = d && typeof d === 'object' ? Number(d.retryAfterSeconds) : NaN;
+    const details = Number.isFinite(said) && said > 0 ? said : undefined;
+    const header = this.retryAfterHeader !== undefined && this.retryAfterHeader > 0 ? this.retryAfterHeader : undefined;
+    return this.code === 'RATE_LIMITED' ? (details ?? header) : (header ?? details);
   }
 
   get isAuthError(): boolean {

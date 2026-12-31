@@ -14,6 +14,7 @@
  * Cards whose records the web mock does not hold (approvals, exceptions, replanning, issues, the live map, targets)
  * answer their shape with nothing in it (P11-W83).
  */
+import { loadJSON, saveJSON } from '@/store/persist';
 import { ApiError, type MockRequest, type MockServer } from '@/api';
 import { uuid } from '@/lib/utils';
 import { orgDayOf } from '@/lib/time';
@@ -401,7 +402,10 @@ type MTemplate = {
 type Preset = (typeof PERIOD_PRESETS)[number];
 type Choice = { hidden: string[]; order: string[]; period: Preset | null };
 type TState = { templates: MTemplate[]; choices: Record<string, Choice> };
+const KEY = 'mockDashboards';
 let state: Record<string, TState> = {};
+let persist = true;
+const save = () => persist && saveJSON(KEY, state);
 /** Tests: every organization starts again from the default templates. */
 export function resetMockDashboards() {
   state = {};
@@ -554,7 +558,9 @@ function layoutOf(t: MTemplate, v: Viewer, choice: Choice): DashboardLayout {
 
 const CLOSED_TASK = ['COMPLETED', 'DONE', 'CANCELLED', 'REJECTED', 'CLOSED'];
 
-export function installDashboardsMock(server: MockServer, auth: { tenantCaller(req: MockRequest): Caller }) {
+export function installDashboardsMock(server: MockServer, auth: { tenantCaller(req: MockRequest): Caller }, options: { persist?: boolean } = {}) {
+  persist = options.persist ?? true;
+  state = (persist && loadJSON<Record<string, TState>>(KEY)) || {};
   const body = (req: MockRequest) => (req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {});
   const strict = (b: Record<string, unknown>, keys: readonly string[]) => {
     const extra = Object.keys(b).filter((k) => !keys.includes(k));
@@ -600,6 +606,7 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     );
     if (wrong.length) throw invalid('This card is not on the dashboard', wrong);
     tenantState(v.tenantId).choices[`${v.userId}|${t.key}`] = input;
+    save();
     return layoutOf(t, v, input);
   });
 
@@ -924,6 +931,7 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     t.version += 1;
     if (b.active !== undefined) t.active = b.active === true;
     if (labels) t.labels = b.labels as MTemplate['labels'];
+    save();
     return full(t);
   });
   server.on('POST', '/admin/dashboards/:key/reset', (req) => {
@@ -935,6 +943,7 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     if (!seed) throw notFound();
     const d = fromSeed(seed);
     Object.assign(t, { labels: d.labels, active: true, widgets: d.widgets, version: t.version + 1 });
+    save();
     return full(t);
   });
 }

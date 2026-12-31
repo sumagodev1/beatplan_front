@@ -103,6 +103,8 @@ export async function routeParams(page: Page): Promise<Record<string, string>> {
     const issues = (await bp.tenantApi('GET', '/admin/issues?pageSize=1').catch(() => [])) as { id: string }[];
     // Phase 9: visits live in the fieldwork mock (`visits/:id`).
     const visits = (await bp.tenantApi('GET', '/admin/visits?pageSize=1').catch(() => [])) as { id: string }[];
+    // Phase 11: a saved view of a report lives in the builder mock.
+    const saved = (await bp.tenantApi('GET', '/reports/views').catch(() => ({ views: [] }))) as { views: { id: string }[] };
     const ws = bp.ws();
     const entity = ws.entities.find((e) => !e.isSystem && e.isActive) ?? ws.entities[0];
     return {
@@ -119,6 +121,7 @@ export async function routeParams(page: Page): Promise<Record<string, string>> {
       beatId: beats[0]?.id ?? 'none',
       entityKey: entity.key!,
       reportCode: 'RPT-01',
+      viewId: saved.views[0]?.id ?? 'none',
     };
   });
 }

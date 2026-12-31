@@ -94,6 +94,18 @@ describe('the button belongs to the week chosen now', () => {
     expect(m.summary).toHaveBeenLastCalledWith(expect.objectContaining({ periodId: 'A', nodeId: 'n1' }));
   });
 
+  it('the next page of the people: the list and the keyboard focus stay until it is here', async () => {
+    m.summary.mockResolvedValue(sum(A, { total: 60, hasMore: true }));
+    await show();
+    const next = screen.getByRole('button', { name: /next/i });
+    next.focus();
+    m.summary.mockImplementation(never);
+    fireEvent.click(next);
+    await waitFor(() => expect(m.summary).toHaveBeenLastCalledWith(expect.objectContaining({ periodId: 'A', page: 2 })));
+    expect(document.activeElement).toBe(next);
+    expect(screen.getByTestId('p8-close-week')).toBeInTheDocument();
+  });
+
   it('an answer for another week than asked is never shown', async () => {
     m.summary.mockResolvedValue(sum(B));
     render(

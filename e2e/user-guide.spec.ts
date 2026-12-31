@@ -533,7 +533,7 @@ test('each portal has its own guides, and only those the person may finish', asy
   await expectScreenReady(page);
   await page.getByTestId('guide-button').click();
   const panel = page.getByTestId('guide-panel');
-  await expect(panel.getByRole('button')).toHaveCount(8);
+  await expect(panel.getByRole('button')).toHaveCount(15);
   await expect(panel.getByRole('heading', { name: 'On this page' })).toBeVisible();
   expect(await axeScan(page)).toEqual([]);
   await reviewShot(page, info, 'guide-panel');

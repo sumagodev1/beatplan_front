@@ -210,13 +210,16 @@ export function MyTargetsPage() {
           <p className="mb-2 text-[13px] text-ink-3" data-testid="p8-my-targets-period">
             {fmt.period(res.data.periodKind, res.data.periodStart, res.data.periodEnd)} · {t('p8.targets.asOf', { time: fmt.dateTime(res.data.asOf) })}
           </p>
-          {res.data.items.length === 0 ? (
-            <EmptyState icon={Target} title={t('p8.targets.noAchievement')} />
-          ) : (
-            <Card padded={false} data-testid="p8-my-targets">
-              <DataTable rows={res.data.items} columns={cols} rowKey={(r) => r.typeCode} sortMode="none" pageSize={50} />
-            </Card>
-          )}
+          {/* The user guide points here, also when there is no target yet. */}
+          <div data-testid="p8-my-targets">
+            {res.data.items.length === 0 ? (
+              <EmptyState icon={Target} title={t('p8.targets.noAchievement')} />
+            ) : (
+              <Card padded={false}>
+                <DataTable rows={res.data.items} columns={cols} rowKey={(r) => r.typeCode} sortMode="none" pageSize={50} />
+              </Card>
+            )}
+          </div>
         </>
       )}
     </>

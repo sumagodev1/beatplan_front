@@ -368,7 +368,7 @@ export function installInsightsMock(server: MockServer, auth: InsightsMockAuth, 
   // before `/reports/:code`
   installBuilderMock(server, auth, options);
   installReportsMock(server, auth);
-  installDashboardsMock(server, auth);
+  installDashboardsMock(server, auth, options);
   server
     .on('GET', '/admin/kpi-definitions', (req) => {
       const c = need(req, READ);

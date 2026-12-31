@@ -244,6 +244,7 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
   const fieldLabel = useContext(FieldContext)?.label;
   const listName = ariaLabel ?? fieldLabel ?? placeholder;
@@ -259,8 +260,19 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
   const filtered = options.filter((o) => o.label.toLowerCase().includes(q.toLowerCase()));
   const toggle = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
   return (
-    <div ref={ref} className={cn('relative', className)}>
+    <div
+      ref={ref}
+      className={cn('relative', className)}
+      onKeyDown={(e) => {
+        // Escape closes the open list only, not the dialog around it (Overlay.tsx listens on the document)
+        if (!open || e.key !== 'Escape') return;
+        e.stopPropagation();
+        setOpen(false);
+        trigger.current?.focus();
+      }}
+    >
       <button
+        ref={trigger}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}

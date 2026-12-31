@@ -182,6 +182,23 @@ describe('accessibility: keyboard rows, field descriptions, modal focus', () => 
     expect(opener).toHaveFocus();
   });
 
+  it('Escape closes the open list of a MultiSelect, not the dialog around it', async () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} title="Share">
+        <MultiSelect options={[{ value: 'a', label: 'Manager' }]} value={[]} onChange={() => undefined} placeholder="Choose roles" />
+      </Dialog>,
+    );
+    const button = screen.getByRole('button', { name: 'Choose roles' });
+    await userEvent.click(button);
+    await userEvent.click(screen.getByRole('option', { name: 'Manager' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('option')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(button).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
   it('Escape closes only the top-most overlay (dialog over drawer)', async () => {
     const closeDrawer = vi.fn();
     function Host() {

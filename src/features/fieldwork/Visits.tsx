@@ -10,7 +10,7 @@ import { usableDate } from '@/lib/dateEntry';
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, Footprints, History, Image as ImageIcon, MapPin, Users } from 'lucide-react';
-import { t } from '@/i18n';
+import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { orgDayOf } from '@/lib/time';
 import { Badge, Button, Card, DataTable, EmptyState, FilterBar, KeyValue, PageHeader, SearchInput, Select, Timeline, type Column, UrlDateFilter } from '@/components/ui';
@@ -123,6 +123,12 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
         <span className="flex flex-wrap gap-1">
           <Badge tone={r.source === 'UNPLANNED' ? 'violet' : 'neutral'}>{codeWord('visitSource', r.source)}</Badge>
           {r.carryForwardCount > 0 && <Badge tone="amber">{t('p9.vis.carriedN', { n: r.carryForwardCount })}</Badge>}
+          {/* P11-K75: moved to another day — still listed here, not counted for this day */}
+          {r.moved && (
+            <span data-testid="p11-visit-moved">
+              <Badge tone="neutral">{t('p11.vis.moved')}</Badge>
+            </span>
+          )}
         </span>
       ),
       hideBelow: 'md',
@@ -177,7 +183,22 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
                 active={category === 'CANCELLED'}
                 onClick={() => tileFilter('category', 'CANCELLED')}
               />
-              <Tile label={t('p9.vis.unplanned')} value={summary.data.unplanned} active={source === 'UNPLANNED'} onClick={() => tileFilter('source', 'UNPLANNED')} />
+              <Tile
+                label={t('p9.vis.unplanned')}
+                value={
+                  <>
+                    {summary.data.unplanned}
+                    {/* P11-K75: rejected unplanned visits are in no count; named so the numbers add up */}
+                    {!!summary.data.rejected && (
+                      <span className="block text-xs font-normal text-ink-3" data-testid="p11-visit-rejected">
+                        {tn('p11.vis.rejected', summary.data.rejected, { n: summary.data.rejected })}
+                      </span>
+                    )}
+                  </>
+                }
+                active={source === 'UNPLANNED'}
+                onClick={() => tileFilter('source', 'UNPLANNED')}
+              />
               <Tile label={t('p9.vis.productive')} value={summary.data.productive} active={productive === 'yes'} onClick={() => tileFilter('productive', 'yes')} />
               <Tile
                 label={t('p9.vis.outOfRadius')}

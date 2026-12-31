@@ -355,6 +355,23 @@ describe('visits (§6)', () => {
       expect(audit.some((x) => x.kind === 'VISIT_DETAIL')).toBe(true);
     }
   });
+
+  it('P11-K75: moved is always on a row; a rejected unplanned visit is counted in rejected and in no other count', async () => {
+    const rows = await get(`/admin/visits?date=${TODAY}&pageSize=200`, z.array(S.visitRowSchema));
+    expect(rows.every((r) => typeof r.moved === 'boolean')).toBe(true);
+    const before = await get(`/admin/visits/summary?date=${TODAY}`, S.visitSummarySchema);
+    const v = mockFieldworkState().tenants.ten_nova!.visits.find((x) => x.date === TODAY && x.source === 'UNPLANNED' && !x.flags.includes('UNPLANNED_REJECTED'));
+    expect(v).toBeDefined();
+    if (!v) return;
+    v.flags.push('UNPLANNED_REJECTED');
+    try {
+      const after = await get(`/admin/visits/summary?date=${TODAY}`, S.visitSummarySchema);
+      expect(after.rejected).toBe((before.rejected ?? 0) + 1);
+      expect(after.unplanned).toBe(before.unplanned - 1);
+    } finally {
+      v.flags.splice(v.flags.indexOf('UNPLANNED_REJECTED'), 1);
+    }
+  });
 });
 
 describe('§11.8 final backend shapes (visits without a position, field-work start on the timeline)', () => {

@@ -184,6 +184,8 @@ export function fieldMessage(message: string, params?: Record<string, unknown>, 
   // Phase 11 §13.B5: too many steps of figures that are not stored — the longest period that fits, or (no `maxDays`) none fits
   if (m && m[1] === 'CALCULATED_RANGE_TOO_LONG')
     return typeof params?.maxDays === 'number' ? t('err.field.CALCULATED_RANGE_TOO_LONG', { maxDays: params.maxDays }) : t('err.field.CALCULATED_RANGE_TOO_LONG.none');
+  // P11-K82: a target figure on a dashboard card while the organization has no active target type
+  if (m && m[1] === 'NOT_ALLOWED' && params?.reason === 'NO_TARGET_TYPE') return t('err.field.NOT_ALLOWED.NO_TARGET_TYPE');
   if (m && head && last && hasMessage(`err.field.${m[1]}.${head}.${last}`)) return t(`err.field.${m[1]}.${head}.${last}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   if (m && head && hasMessage(`err.field.${m[1]}.${head}`)) return t(`err.field.${m[1]}.${head}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   if (m && hasMessage(`err.field.${m[1]}`)) return t(`err.field.${m[1]}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });

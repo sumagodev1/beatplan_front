@@ -24,6 +24,7 @@ import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { EXCEPTION_KINDS } from '@/features/planning/schemas';
 import { PERIOD_PRESETS, type Period } from '../types';
 import { mockKpiState } from '../mock';
+import { mockMasterValues } from '@/features/studio/mock';
 import {
   ATTENDANCE_TODAY_STATES,
   DASHBOARD_ALERTS,
@@ -471,6 +472,22 @@ function templatesFor(v: Viewer): MTemplate[] {
   return fit.length ? fit : all.filter((t) => t.key === FALLBACK);
 }
 const surfacesOf = (t: MTemplate, v: Viewer) => (t.match.permission ? [t.match.permission] : DASHBOARD_KEYS).filter((k) => v.permissions.has(k));
+/** The cards whose figures can be about a target type (P11-K82); only kpi_row has its own choice. */
+const TARGET_CARDS: readonly WidgetKey[] = ['kpi_row', 'my_kpis', 'ranking', 'node_comparison'];
+const isTargetKpi = (tenantId: string, code: string) =>
+  mockKpiState(tenantId).some((k) => k.code === code && (k.definition as { formula?: { kind?: unknown } } | null)?.formula?.kind === 'TARGET');
+/**
+ * P11-K82: the target type a card's TARGET figures are about — its own choice (kpi_row), else the first active type of the
+ * list `target_type`; `null` = the organization has none; `undefined` = the card has no such figure (the field is left out).
+ */
+function cardTargetType(w: Pick<TemplateWidget, 'widget' | 'config'>, tenantId: string, codes: readonly string[]): { code: string; label: string } | null | undefined {
+  if (!TARGET_CARDS.includes(w.widget) || !codes.some((c) => isTargetKpi(tenantId, c))) return undefined;
+  const active = mockMasterValues(tenantId, 'target_type').filter((x) => x.active);
+  const own = w.widget === 'kpi_row' && typeof w.config.targetType === 'string' ? active.find((x) => x.code === w.config.targetType) : undefined;
+  const m = own ?? active[0];
+  return m ? { code: m.code, label: m.labels.en ?? m.code } : null;
+}
+
 function codesFor(w: Pick<TemplateWidget, 'widget' | 'config'>, v: Viewer): string[] {
   const defined = mockKpiState(v.tenantId);
   return (CATALOGUE[w.widget].codes?.(w.config) ?? []).filter((code) => defined.some((k) => k.code === code && k.active));
@@ -612,12 +629,14 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     const filters = Object.fromEntries(used.map((f) => [f, String(b[f])])) as Partial<Record<DashboardFilter, string>>;
     const own = w.config.period as Preset | null | undefined;
     const period: Period = own ? { preset: own } : ((b.period as Period | undefined) ?? { preset: choiceOf(v, t.key).period ?? DEFAULT_PERIOD });
+    const targetType = cardTargetType(w, v.tenantId, codesFor(w, v));
     return {
       id: w.id,
       widget: w.widget,
       generatedAt: new Date().toISOString(),
       filterIgnored: given.filter((f) => !used.includes(f)),
-      data: await dataOf(req, v, t, w, filters, period, page),
+      ...(targetType === undefined ? {} : { targetType }),
+      data: await dataOf(req, v, t, w, filters, period, page, targetType),
     };
   });
 
@@ -632,7 +651,19 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     return new Set(all.filter((u) => !f.userId || u.id === f.userId).map((u) => u.id));
   };
 
-  async function dataOf(req: MockRequest, v: Viewer, t: MTemplate, w: TemplateWidget, f: Partial<Record<DashboardFilter, string>>, period: Period, page: number): Promise<unknown> {
+  async function dataOf(
+    req: MockRequest,
+    v: Viewer,
+    t: MTemplate,
+    w: TemplateWidget,
+    f: Partial<Record<DashboardFilter, string>>,
+    period: Period,
+    page: number,
+    target: { code: string } | null | undefined,
+  ): Promise<unknown> {
+    // P11-K82: TARGET figures are about the card's target type; without any type they are not in `data`
+    const kpiCodes = codesFor(w, v).filter((c) => target !== null || !isTargetKpi(v.tenantId, c));
+    const about = target ? { targetType: target.code } : {};
     const today = orgDayOf();
     const users = new Map(mockTenantUsers(v.tenantId).map((u) => [u.id, u]));
     const who = (id: string) => ({ userId: id, name: users.get(id)?.name ?? '', employeeCode: users.get(id)?.employeeCode || null });
@@ -658,7 +689,7 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     switch (w.widget) {
       case 'kpi_row':
       case 'my_kpis':
-        return figures(req, '/kpis/values', { codes: codesFor(w, v), period, ...subject });
+        return figures(req, '/kpis/values', { codes: kpiCodes, period, ...about, ...subject });
       case 'coverage': {
         const values = await figures(req, '/kpis/values', { codes: codesFor(w, v), period, ...subject });
         const value = ((values.items as { code: string }[] | undefined) ?? []).find((x) => x.code === 'coverage_pct') ?? null;
@@ -667,9 +698,11 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
       case 'visit_trend':
         return figures(req, '/kpis/values', { codes: codesFor(w, v), period, bucket: w.config.bucket ?? 'DAY', ...subject });
       case 'node_comparison':
-        return figures(req, '/kpis/breakdown', { codes: codesFor(w, v), period, by: 'CHILD_NODES', tree: w.config.tree === 'TERRITORY' ? 'TERRITORY' : 'ORG_REPORTING', page, ...subject });
+        return figures(req, '/kpis/breakdown', { codes: kpiCodes, period, ...about, by: 'CHILD_NODES', tree: w.config.tree === 'TERRITORY' ? 'TERRITORY' : 'ORG_REPORTING', page, ...subject });
       case 'ranking': {
-        const answer = await figures(req, '/kpis/breakdown', { codes: codesFor(w, v), period, by: 'PEOPLE', page: 1, pageSize: 100, ...subject });
+        // a ranking by a target figure without any target type has no rows (P11-K82)
+        if (!kpiCodes.length) return { items: [], rows: [], pagination: { page: 1, pageSize: length, total: 0 }, minBase: Number(w.config.minBase ?? 0), belowBase: 0 };
+        const answer = await figures(req, '/kpis/breakdown', { codes: kpiCodes, period, ...about, by: 'PEOPLE', page: 1, pageSize: 100, ...subject });
         const rows = Array.isArray(answer.rows) ? answer.rows : [];
         return { ...answer, rows: w.config.direction === 'LAST' ? [...rows].reverse().slice(0, length) : rows.slice(0, length), minBase: Number(w.config.minBase ?? 0), belowBase: 0 };
       }
@@ -840,7 +873,9 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
   });
   server.on('GET', '/admin/dashboards/:key', (req) => full(template(manager(req), req.params.key)));
   server.on('PATCH', '/admin/dashboards/:key', (req) => {
-    const t = template(manager(req), req.params.key);
+    const v = manager(req);
+    const t = template(v, req.params.key);
+    const noTypes = !mockMasterValues(v.tenantId, 'target_type').some((m) => m.active);
     const b = body(req);
     strict(b, ['version', 'active', 'labels', 'widgets', 'reason']);
     versioned(t, b);
@@ -859,6 +894,18 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
         const before = typeof x.id === 'string' ? t.widgets.find((y) => y.id === x.id) : undefined;
         if (x.id !== undefined && (!before || before.widget !== widget)) issues.push({ path: `widgets.${i}.id`, code: 'NOT_IN_LIST' });
         const extra = Array.isArray(x.extraPermissions) ? x.extraPermissions.map(String) : [];
+        // P11-K82 (server dashboard-admin.service): without an active target type no card may gain a TARGET figure;
+        // a card that has it already can be saved
+        if (known && noTypes) {
+          const cfg = configOf(widget, x.config as Record<string, unknown> | undefined);
+          const had = new Set([...((before?.config.codes as string[] | undefined) ?? []), before?.config.code]);
+          const check = (code: unknown, path: string) => {
+            if (typeof code === 'string' && isTargetKpi(v.tenantId, code) && !had.has(code))
+              issues.push({ path: `widgets.${i}.${path}`, code: 'NOT_ALLOWED', params: { code, reason: 'NO_TARGET_TYPE' } });
+          };
+          if (Array.isArray(cfg.codes)) (cfg.codes as unknown[]).forEach((code, n) => check(code, `config.codes.${n}`));
+          check(cfg.code, 'config.code');
+        }
         if (extra.length > 5) issues.push({ path: `widgets.${i}.extraPermissions`, code: 'OUT_OF_RANGE', params: { max: 5 } });
         return {
           id: before?.id ?? uuid(),

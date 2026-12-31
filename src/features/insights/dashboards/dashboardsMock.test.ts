@@ -3,7 +3,7 @@
  * my choice checked, a card's data checked again (404), filters the card cannot use named, settings in a request
  * refused, the organization's templates with version and reason.
  */
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ApiError, createHttpClient, createMockServer } from '@/api';
 import { seedPlatform } from '@/data/seed/platform';
 import { usePlatform } from '@/store/platform';
@@ -12,7 +12,7 @@ import { getWs } from '@/store/workspaces';
 import { authzOf, installRbacMock } from '@/features/rbac/mock';
 import { installPlatformMock } from '@/features/platform/mock';
 import { installHierarchyMock } from '@/features/hierarchy/mock';
-import { installStudioMock } from '@/features/studio/mock';
+import { installStudioMock, mockMasterValues, mockStudioState } from '@/features/studio/mock';
 import { installOrgCoreMock } from '@/features/orgcore/mock';
 import { installFieldworkMock } from '@/features/fieldwork/mock';
 import { installInsightsMock } from '../mock';
@@ -115,5 +115,50 @@ describe('dashboards mock (B5 shapes)', () => {
     expect(await api.resetTemplate('MANAGER', { version: fewer.version, reason: 'Default' })).toMatchObject({ changed: false, version: fewer.version + 1 });
     caller = { tenantId: 'ten_nova', userId: employee };
     expect((await err(api.templates())).code).toBe('FORBIDDEN');
+  });
+
+  describe('figures about targets on a card (P11-K82)', () => {
+    const TARGET = 'target_achievement_pct';
+    // the lazy seed first, then the stored values themselves
+    const types = () => (mockMasterValues('ten_nova', 'target_type'), mockStudioState().tenants.ten_nova!.values.filter((v) => v.listKey === 'target_type' && !v.deleted));
+    let saved: boolean[] = [];
+    beforeEach(() => {
+      saved = types().map((v) => v.active);
+    });
+    afterEach(() => {
+      types().forEach((v, i) => (v.active = saved[i]!));
+    });
+    /** The Org Admin's kpi_row with the target figure added, saved in the organization's settings. */
+    const withTarget = async () => {
+      const t = await api.template('ORG_ADMIN');
+      const widgets = t.widgets.map(({ id, widget, config }) => ({ id, widget, config: widget === 'kpi_row' ? { ...config, codes: [...(config.codes as string[]), TARGET] } : config }));
+      return api.updateTemplate('ORG_ADMIN', { version: t.version, widgets, reason: 'Targets' });
+    };
+    const card = async (widget: string) => (await api.layout('ORG_ADMIN')).widgets.find((w) => w.widget === widget)!;
+
+    it('names the target type next to data; a card without such a figure has no field', async () => {
+      await withTarget();
+      const first = types().find((v) => v.active)!;
+      const a = await api.data((await card('kpi_row')).id, {});
+      expect(a.targetType).toEqual({ code: first.code, label: first.labels.en });
+      const counts = await api.data((await card('org_counts')).id, {});
+      expect('targetType' in counts).toBe(false);
+    });
+
+    it('without an active type: targetType null, the figure is not in data; the settings refuse a new one but keep an old one', async () => {
+      const after = await withTarget();
+      types().forEach((v) => (v.active = false));
+      const a = await api.data((await card('kpi_row')).id, {});
+      expect(a.targetType).toBeNull();
+      expect(a.widget === 'kpi_row' ? a.data.items.map((x) => x.code) : ['?']).not.toContain(TARGET);
+      // the card that has it already can be saved
+      const kept = await api.updateTemplate('ORG_ADMIN', { version: after.version, widgets: after.widgets.map(({ id, widget, config }) => ({ id, widget, config })), reason: 'Same' });
+      expect(kept.version).toBe(after.version + 1);
+      // a card that did not have it: refused on its code
+      const i = kept.widgets.findIndex((w) => w.widget === 'node_comparison');
+      const widgets = kept.widgets.map(({ id, widget, config }, n) => ({ id, widget, config: n === i ? { ...config, codes: [TARGET] } : config }));
+      const e = await err(api.updateTemplate('ORG_ADMIN', { version: kept.version, widgets, reason: 'More' }));
+      expect(e.details).toEqual([expect.objectContaining({ path: `widgets.${i}.config.codes.0`, code: 'NOT_ALLOWED', params: { code: TARGET, reason: 'NO_TARGET_TYPE' } })]);
+    });
   });
 });

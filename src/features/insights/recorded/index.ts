@@ -22,6 +22,8 @@ export interface RecordedReport {
 export interface RecordedAnswers {
   server: string;
   reports: RecordedReport[];
+  /** One answer per reason why a value is empty, and one with columns left out; only the unit test draws them. */
+  reasons: (RecordedRun & { what: string; code: string })[];
   /** One answer per card type the server was asked for: POST /dashboards/widgets/:id/data. */
   cards: { from: string; answer: Record<string, unknown> & { widget: string } }[];
 }

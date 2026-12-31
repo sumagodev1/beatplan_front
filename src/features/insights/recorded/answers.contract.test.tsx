@@ -10,7 +10,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as hooks from '@/hooks';
-import { t } from '@/i18n';
+import { formatList, t, type MessageKey } from '@/i18n';
 import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import { widgetDataSchema } from '../dashboards/api';
 import { DashboardView } from '../dashboards/DashboardView';
@@ -43,7 +43,12 @@ describe('reports', () => {
     expect([...types]).toEqual(expect.arrayContaining(['NODE', 'SUBJECT']));
   });
 
-  it.each(runs)('$name', async ({ r, x }) => {
+  const reasons = R.reasons.map((x) => ({ name: `${x.what}: ${x.code}, ${x.from}`, r: R.reports.find((r) => r.definition.code === x.code)!, x, what: x.what }));
+  it('one answer for each reason of an empty value that these reports give, and one with columns left out', () => {
+    expect(reasons.map((x) => x.what)).toEqual(['hiddenFields', 'SCOPE', 'PARTIAL', 'NOT_OPEN', 'BUILDING']);
+  });
+
+  it.each([...runs.map((x) => ({ ...x, what: '' })), ...reasons])('$name', async ({ r, x, what }) => {
     const def = reportDefinitionSchema.parse(r.definition);
     const answer = reportResultSchema.parse(x.answer);
     const f = { date: (v: string) => v, dateTime: (v: string) => v, currency: 'INR' };
@@ -64,6 +69,14 @@ describe('reports', () => {
     );
     const table = await screen.findByTestId('report-table');
     expect(table.querySelectorAll('tbody tr').length).toBeGreaterThanOrEqual(answer.rows.length);
+    if (what === 'hiddenFields') {
+      expect(answer.hiddenFields!.length).toBeGreaterThan(0);
+      expect(document.body).toHaveTextContent(t('insights.reports.hiddenFields', { list: formatList(answer.hiddenFields!) }));
+    } else if (what) {
+      const cells = table.querySelectorAll(`[data-reason=${what}]`);
+      expect(cells.length).toBeGreaterThan(0);
+      for (const c of cells) expect(c).toHaveTextContent(t(`insights.reports.reason.${what}` as MessageKey));
+    }
   });
 });
 

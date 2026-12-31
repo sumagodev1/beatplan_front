@@ -13781,5 +13781,1383 @@
     }
    }
   }
+ ],
+ "reasons": [
+  {
+   "what": "hiddenFields",
+   "code": "RPT-16",
+   "from": "Phase 11 B6c — reports made of figures (RPT-14, 16, 17) > RPT-16 and RPT-17 level (§4.2c) > RPT-16: only nodes the caller may open, within the depth of the scope",
+   "ask": {
+    "pageSize": 100,
+    "columns": [
+     "node",
+     "planned_visits",
+     "completed_visits",
+     "visit_adherence_pct",
+     "attendance_pct",
+     "coverage_pct"
+    ],
+    "filters": {
+     "period": {
+      "from": "2027-01-04",
+      "to": "2027-01-10"
+     },
+     "level": [
+      "MANAGER",
+      "TEAM"
+     ]
+    }
+   },
+   "answer": {
+    "code": "RPT-16",
+    "title": "Team Performance",
+    "subject": "NODE",
+    "period": {
+     "from": "2027-01-04",
+     "to": "2027-01-10"
+    },
+    "currency": "INR",
+    "columns": [
+     {
+      "key": "node",
+      "label": "Node",
+      "type": "NODE",
+      "sortable": true,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "completed_visits",
+      "label": "Completed",
+      "type": "COUNT",
+      "sortable": true,
+      "total": true,
+      "helpText": null
+     },
+     {
+      "key": "attendance_pct",
+      "label": "Attendance %",
+      "type": "PERCENT",
+      "sortable": true,
+      "total": true,
+      "helpText": null
+     },
+     {
+      "key": "coverage_pct",
+      "label": "Coverage %",
+      "type": "PERCENT",
+      "sortable": true,
+      "total": true,
+      "helpText": null
+     }
+    ],
+    "rows": [
+     {
+      "key": "b4fa60b6-b939-40f7-9940-800d9c600fbf",
+      "cells": {
+       "completed_visits": "14.00",
+       "attendance_pct": "76.92",
+       "coverage_pct": "63.64",
+       "node": {
+        "id": "b4fa60b6-b939-40f7-9940-800d9c600fbf",
+        "code": "NORTH",
+        "name": "North",
+        "level": {
+         "code": "MANAGER",
+         "label": "Manager"
+        }
+       }
+      }
+     },
+     {
+      "key": "d956751d-da91-4e4f-ac79-fa0595494a64",
+      "cells": {
+       "completed_visits": "0.00",
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "node": {
+        "id": "d956751d-da91-4e4f-ac79-fa0595494a64",
+        "code": "SNorthEast",
+        "name": "NorthEast",
+        "level": {
+         "code": "TEAM",
+         "label": "Team"
+        }
+       }
+      },
+      "reasons": {
+       "attendance_pct": "NO_BASE",
+       "coverage_pct": "NO_BASE"
+      }
+     }
+    ],
+    "totals": {
+     "cells": {
+      "completed_visits": "14.00",
+      "attendance_pct": "76.92",
+      "coverage_pct": "63.64"
+     }
+    },
+    "tiles": [
+     {
+      "code": "productive_visit_pct",
+      "label": "Productive visit %",
+      "unit": "PERCENT",
+      "direction": "UP",
+      "value": "57.14",
+      "numerator": "8.00",
+      "denominator": "14.00",
+      "level": "LOW",
+      "definitionVersion": 1
+     },
+     {
+      "code": "coverage_pct",
+      "label": "Coverage %",
+      "unit": "PERCENT",
+      "direction": "UP",
+      "value": "63.64",
+      "numerator": "7.00",
+      "denominator": "11.00",
+      "level": "WARN",
+      "definitionVersion": 1
+     }
+    ],
+    "tilesIgnore": [
+     "level"
+    ],
+    "chart": null,
+    "pagination": {
+     "page": 1,
+     "pageSize": 100,
+     "total": 2
+    },
+    "generatedAt": "2027-01-11T04:30:00.000Z",
+    "asOf": "2027-01-03T18:30:00.000Z",
+    "hiddenFields": [
+     "Planned",
+     "Adherence %"
+    ]
+   }
+  },
+  {
+   "what": "SCOPE",
+   "code": "RPT-10",
+   "from": "Phase 11 B6b — reports on plans, visits and customers > RPT-10 Customer Coverage > a customer that nobody is assigned to any more: the cell says why it is empty, and the list that one is missing",
+   "ask": {
+    "pageSize": 100,
+    "columns": [
+     "customer",
+     "visits"
+    ],
+    "filters": {
+     "period": {
+      "from": "2027-01-04",
+      "to": "2027-01-10"
+     },
+     "customerId": "0e01c105-05f0-48dd-966d-40ed1b7bf9e2"
+    }
+   },
+   "answer": {
+    "code": "RPT-10",
+    "title": "Customer Coverage",
+    "subject": "CUSTOMER",
+    "period": {
+     "from": "2027-01-04",
+     "to": "2027-01-10"
+    },
+    "currency": "INR",
+    "columns": [
+     {
+      "key": "customer",
+      "label": "Outlet",
+      "type": "CUSTOMER",
+      "sortable": true,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "visits",
+      "label": "Visits",
+      "type": "COUNT",
+      "sortable": true,
+      "total": true,
+      "helpText": null
+     }
+    ],
+    "rows": [
+     {
+      "key": "0e01c105-05f0-48dd-966d-40ed1b7bf9e2",
+      "cells": {
+       "customer": {
+        "id": "0e01c105-05f0-48dd-966d-40ed1b7bf9e2",
+        "code": "RPP-1",
+        "name": "One"
+       },
+       "visits": null
+      },
+      "reasons": {
+       "visits": "SCOPE"
+      }
+     }
+    ],
+    "totals": {
+     "cells": {
+      "visits": null
+     },
+     "reasons": {
+      "visits": "SCOPE"
+     }
+    },
+    "tiles": [
+     {
+      "code": "coverage_pct",
+      "label": "Coverage %",
+      "unit": "PERCENT",
+      "direction": "UP",
+      "value": "64.71",
+      "numerator": "11.00",
+      "denominator": "17.00",
+      "level": "WARN",
+      "definitionVersion": 1
+     }
+    ],
+    "tilesIgnore": [
+     "customerId"
+    ],
+    "chart": null,
+    "pagination": {
+     "page": 1,
+     "pageSize": 100,
+     "total": 1
+    },
+    "generatedAt": "2027-01-11T04:30:00.000Z",
+    "asOf": "2026-12-31T08:07:10.212Z",
+    "hiddenPeople": true
+   }
+  },
+  {
+   "what": "PARTIAL",
+   "code": "RPT-23",
+   "from": "Phase 11 B6c — RPT-23 Target vs Planned vs Actual vs Gap > the scope of the caller: a viewer of North sees North and its people, with their values",
+   "ask": {
+    "pageSize": 100,
+    "filters": {
+     "period": {
+      "from": "2027-01-04",
+      "to": "2027-01-10"
+     }
+    }
+   },
+   "answer": {
+    "code": "RPT-23",
+    "title": "Target vs Planned vs Actual vs Gap",
+    "subject": "NODE",
+    "period": {
+     "from": "2027-01-04",
+     "to": "2027-01-10"
+    },
+    "currency": "INR",
+    "columns": [
+     {
+      "key": "subject",
+      "label": "Node or employee",
+      "type": "SUBJECT",
+      "sortable": true,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "target_type",
+      "label": "Target type",
+      "type": "LABEL",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "unit",
+      "label": "Unit",
+      "type": "LABEL",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "target",
+      "label": "Target",
+      "type": "NUMBER",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "planned",
+      "label": "Planned",
+      "type": "NUMBER",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "actual",
+      "label": "Actual",
+      "type": "NUMBER",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "gap",
+      "label": "Gap",
+      "type": "NUMBER",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "achievement_pct",
+      "label": "Achievement %",
+      "type": "PERCENT",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "frozen",
+      "label": "Frozen",
+      "type": "BOOLEAN",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     }
+    ],
+    "rows": [
+     {
+      "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:SALES",
+      "cells": {
+       "subject": {
+        "kind": "NODE",
+        "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+        "code": "NORTH",
+        "name": "North"
+       },
+       "target_type": {
+        "code": "SALES",
+        "label": "Sales"
+       },
+       "unit": {
+        "code": "CURRENCY",
+        "label": "Amount"
+       },
+       "target": "6000.00",
+       "planned": null,
+       "actual": "3900.75",
+       "gap": null,
+       "achievement_pct": null,
+       "frozen": false
+      },
+      "reasons": {
+       "planned": "WHOLE_MONTHS",
+       "gap": "PARTIAL",
+       "achievement_pct": "PARTIAL"
+      }
+     },
+     {
+      "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:VISIT",
+      "cells": {
+       "subject": {
+        "kind": "NODE",
+        "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+        "code": "NORTH",
+        "name": "North"
+       },
+       "target_type": {
+        "code": "VISIT",
+        "label": "Visit"
+       },
+       "unit": {
+        "code": "COUNT",
+        "label": "Count"
+       },
+       "target": "13.00",
+       "planned": null,
+       "actual": "14.00",
+       "gap": null,
+       "achievement_pct": null,
+       "frozen": false
+      },
+      "reasons": {
+       "gap": "PARTIAL",
+       "achievement_pct": "PARTIAL"
+      }
+     },
+     {
+      "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:NEW_CUSTOMER",
+      "cells": {
+       "subject": {
+        "kind": "NODE",
+        "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+        "code": "NORTH",
+        "name": "North"
+       },
+       "target_type": {
+        "code": "NEW_CUSTOMER",
+        "label": "New customer"
+       },
+       "unit": {
+        "code": "COUNT",
+        "label": "Count"
+       },
+       "target": "1.00",
+       "planned": null,
+       "actual": null,
+       "gap": null,
+       "achievement_pct": null,
+       "frozen": false
+      },
+      "reasons": {
+       "actual": "NOT_OPEN",
+       "gap": "NOT_OPEN",
+       "achievement_pct": "NOT_OPEN"
+      }
+     },
+     {
+      "key": "USER:a95c573e-e11e-5e43-9e36-0e32c940be57:SALES",
+      "cells": {
+       "subject": {
+        "kind": "USER",
+        "id": "a95c573e-e11e-5e43-9e36-0e32c940be57",
+        "code": "KFX-A",
+        "name": "Person A"
+       },
+       "target_type": {
+        "code": "SALES",
+        "label": "Sales"
+       },
+       "unit": {
+        "code": "CURRENCY",
+        "label": "Amount"
+       },
+       "target": "3200.00",
+       "planned": null,
+       "actual": "2400.75",
+       "gap": "799.25",
+       "achievement_pct": "75.02",
+       "frozen": false
+      }
+     },
+     {
+      "key": "USER:a95c573e-e11e-5e43-9e36-0e32c940be57:VISIT",
+      "cells": {
+       "subject": {
+        "kind": "USER",
+        "id": "a95c573e-e11e-5e43-9e36-0e32c940be57",
+        "code": "KFX-A",
+        "name": "Person A"
+       },
+       "target_type": {
+        "code": "VISIT",
+        "label": "Visit"
+       },
+       "unit": {
+        "code": "COUNT",
+        "label": "Count"
+       },
+       "target": "8.00",
+       "planned": null,
+       "actual": "8.00",
+       "gap": "0.00",
+       "achievement_pct": "100.00",
+       "frozen": false
+      }
+     },
+     {
+      "key": "USER:a95c573e-e11e-5e43-9e36-0e32c940be57:NEW_CUSTOMER",
+      "cells": {
+       "subject": {
+        "kind": "USER",
+        "id": "a95c573e-e11e-5e43-9e36-0e32c940be57",
+        "code": "KFX-A",
+        "name": "Person A"
+       },
+       "target_type": {
+        "code": "NEW_CUSTOMER",
+        "label": "New customer"
+       },
+       "unit": {
+        "code": "COUNT",
+        "label": "Count"
+       },
+       "target": "1.00",
+       "planned": null,
+       "actual": null,
+       "gap": null,
+       "achievement_pct": null,
+       "frozen": false
+      },
+      "reasons": {
+       "actual": "NOT_OPEN",
+       "gap": "NOT_OPEN",
+       "achievement_pct": "NOT_OPEN"
+      }
+     },
+     {
+      "key": "USER:6edc81a4-d366-5d2f-9f6f-e2ebb1df7200:VISIT",
+      "cells": {
+       "subject": {
+        "kind": "USER",
+        "id": "6edc81a4-d366-5d2f-9f6f-e2ebb1df7200",
+        "code": "KFX-B",
+        "name": "Person B"
+       },
+       "target_type": {
+        "code": "VISIT",
+        "label": "Visit"
+       },
+       "unit": {
+        "code": "COUNT",
+        "label": "Count"
+       },
+       "target": "5.00",
+       "planned": null,
+       "actual": "3.00",
+       "gap": "2.00",
+       "achievement_pct": "60.00",
+       "frozen": false
+      }
+     },
+     {
+      "key": "NODE:7700961d-79a7-4548-8b33-2fad6f11f58e:SALES",
+      "cells": {
+       "subject": {
+        "kind": "NODE",
+        "id": "7700961d-79a7-4548-8b33-2fad6f11f58e",
+        "code": "SOUTH",
+        "name": "South"
+       },
+       "target_type": {
+        "code": "SALES",
+        "label": "Sales"
+       },
+       "unit": {
+        "code": "CURRENCY",
+        "label": "Amount"
+       },
+       "target": "0.00",
+       "planned": null,
+       "actual": "300.00",
+       "gap": null,
+       "achievement_pct": null,
+       "frozen": false
+      },
+      "reasons": {
+       "gap": "PARTIAL",
+       "achievement_pct": "PARTIAL"
+      }
+     },
+     {
+      "key": "USER:324c05ae-5242-5917-a402-74a609bec08c:SALES",
+      "cells": {
+       "subject": {
+        "kind": "USER",
+        "id": "324c05ae-5242-5917-a402-74a609bec08c",
+        "code": "KFX-C",
+        "name": "Person C"
+       },
+       "target_type": {
+        "code": "SALES",
+        "label": "Sales"
+       },
+       "unit": {
+        "code": "CURRENCY",
+        "label": "Amount"
+       },
+       "target": "0.00",
+       "planned": null,
+       "actual": "800.00",
+       "gap": "-800.00",
+       "achievement_pct": null,
+       "frozen": false
+      },
+      "reasons": {
+       "achievement_pct": "NO_BASE"
+      }
+     }
+    ],
+    "totals": {
+     "cells": {}
+    },
+    "tiles": [],
+    "chart": null,
+    "pagination": {
+     "page": 1,
+     "pageSize": 100,
+     "total": 9
+    },
+    "generatedAt": "2027-01-11T04:30:00.000Z",
+    "asOf": "2027-01-11T04:30:00.000Z"
+   }
+  },
+  {
+   "what": "NOT_OPEN",
+   "code": "RPT-23",
+   "from": "Phase 11 B6c — RPT-23 Target vs Planned vs Actual vs Gap > the scope of the caller: a viewer of North sees North and its people, with their values",
+   "ask": {
+    "pageSize": 100,
+    "filters": {
+     "period": {
+      "from": "2027-01-04",
+      "to": "2027-01-10"
+     }
+    }
+   },
+   "answer": {
+    "code": "RPT-23",
+    "title": "Target vs Planned vs Actual vs Gap",
+    "subject": "NODE",
+    "period": {
+     "from": "2027-01-04",
+     "to": "2027-01-10"
+    },
+    "currency": "INR",
+    "columns": [
+     {
+      "key": "subject",
+      "label": "Node or employee",
+      "type": "SUBJECT",
+      "sortable": true,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "target_type",
+      "label": "Target type",
+      "type": "LABEL",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "unit",
+      "label": "Unit",
+      "type": "LABEL",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "target",
+      "label": "Target",
+      "type": "NUMBER",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "planned",
+      "label": "Planned",
+      "type": "NUMBER",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "actual",
+      "label": "Actual",
+      "type": "NUMBER",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "gap",
+      "label": "Gap",
+      "type": "NUMBER",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "achievement_pct",
+      "label": "Achievement %",
+      "type": "PERCENT",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "frozen",
+      "label": "Frozen",
+      "type": "BOOLEAN",
+      "sortable": false,
+      "total": false,
+      "helpText": null
+     }
+    ],
+    "rows": [
+     {
+      "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:SALES",
+      "cells": {
+       "subject": {
+        "kind": "NODE",
+        "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+        "code": "NORTH",
+        "name": "North"
+       },
+       "target_type": {
+        "code": "SALES",
+        "label": "Sales"
+       },
+       "unit": {
+        "code": "CURRENCY",
+        "label": "Amount"
+       },
+       "target": "6000.00",
+       "planned": null,
+       "actual": "3900.75",
+       "gap": "2099.25",
+       "achievement_pct": "65.01",
+       "frozen": false
+      },
+      "reasons": {
+       "planned": "WHOLE_MONTHS"
+      }
+     },
+     {
+      "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:VISIT",
+      "cells": {
+       "subject": {
+        "kind": "NODE",
+        "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+        "code": "NORTH",
+        "name": "North"
+       },
+       "target_type": {
+        "code": "VISIT",
+        "label": "Visit"
+       },
+       "unit": {
+        "code": "COUNT",
+        "label": "Count"
+       },
+       "target": "13.00",
+       "planned": null,
+       "actual": "14.00",
+       "gap": "-1.00",
+       "achievement_pct": "107.69",
+       "frozen": false
+      }
+     },
+     {
+      "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:NEW_CUSTOMER",
+      "cells": {
+       "subject": {
+        "kind": "NODE",
+        "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+        "code": "NORTH",
+        "name": "North"
+       },
+       "target_type": {
+        "code": "NEW_CUSTOMER",
+        "label": "New customer"
+       },
+       "unit": {
+        "code": "COUNT",
+        "label": "Count"
+       },
+       "target": "1.00",
+       "planned": null,
+       "actual": null,
+       "gap": null,
+       "achievement_pct": null,
+       "frozen": false
+      },
+      "reasons": {
+       "actual": "NOT_OPEN",
+       "gap": "NOT_OPEN",
+       "achievement_pct": "NOT_OPEN"
+      }
+     },
+     {
+      "key": "USER:a95c573e-e11e-5e43-9e36-0e32c940be57:SALES",
+      "cells": {
+       "subject": {
+        "kind": "USER",
+        "id": "a95c573e-e11e-5e43-9e36-0e32c940be57",
+        "code": "KFX-A",
+        "name": "Person A"
+       },
+       "target_type": {
+        "code": "SALES",
+        "label": "Sales"
+       },
+       "unit": {
+        "code": "CURRENCY",
+        "label": "Amount"
+       },
+       "target": "3200.00",
+       "planned": null,
+       "actual": "2400.75",
+       "gap": "799.25",
+       "achievement_pct": "75.02",
+       "frozen": false
+      }
+     },
+     {
+      "key": "USER:a95c573e-e11e-5e43-9e36-0e32c940be57:VISIT",
+      "cells": {
+       "subject": {
+        "kind": "USER",
+        "id": "a95c573e-e11e-5e43-9e36-0e32c940be57",
+        "code": "KFX-A",
+        "name": "Person A"
+       },
+       "target_type": {
+        "code": "VISIT",
+        "label": "Visit"
+       },
+       "unit": {
+        "code": "COUNT",
+        "label": "Count"
+       },
+       "target": "8.00",
+       "planned": null,
+       "actual": "8.00",
+       "gap": "0.00",
+       "achievement_pct": "100.00",
+       "frozen": false
+      }
+     },
+     {
+      "key": "USER:a95c573e-e11e-5e43-9e36-0e32c940be57:NEW_CUSTOMER",
+      "cells": {
+       "subject": {
+        "kind": "USER",
+        "id": "a95c573e-e11e-5e43-9e36-0e32c940be57",
+        "code": "KFX-A",
+        "name": "Person A"
+       },
+       "target_type": {
+        "code": "NEW_CUSTOMER",
+        "label": "New customer"
+       },
+       "unit": {
+        "code": "COUNT",
+        "label": "Count"
+       },
+       "target": "1.00",
+       "planned": null,
+       "actual": null,
+       "gap": null,
+       "achievement_pct": null,
+       "frozen": false
+      },
+      "reasons": {
+       "actual": "NOT_OPEN",
+       "gap": "NOT_OPEN",
+       "achievement_pct": "NOT_OPEN"
+      }
+     },
+     {
+      "key": "USER:6edc81a4-d366-5d2f-9f6f-e2ebb1df7200:VISIT",
+      "cells": {
+       "subject": {
+        "kind": "USER",
+        "id": "6edc81a4-d366-5d2f-9f6f-e2ebb1df7200",
+        "code": "KFX-B",
+        "name": "Person B"
+       },
+       "target_type": {
+        "code": "VISIT",
+        "label": "Visit"
+       },
+       "unit": {
+        "code": "COUNT",
+        "label": "Count"
+       },
+       "target": "5.00",
+       "planned": null,
+       "actual": "3.00",
+       "gap": "2.00",
+       "achievement_pct": "60.00",
+       "frozen": false
+      }
+     }
+    ],
+    "totals": {
+     "cells": {}
+    },
+    "tiles": [],
+    "chart": null,
+    "pagination": {
+     "page": 1,
+     "pageSize": 100,
+     "total": 7
+    },
+    "generatedAt": "2027-01-11T04:30:00.000Z",
+    "asOf": "2027-01-11T04:30:00.000Z"
+   }
+  },
+  {
+   "what": "BUILDING",
+   "code": "RPT-14",
+   "from": "Phase 11 B6c — reports made of figures (RPT-14, 16, 17) > RPT-14 smallest number of planned visits (§4.2c) > a row left out because its value is still being calculated: the answer and the file say BUILDING",
+   "ask": {
+    "pageSize": 100,
+    "columns": [
+     "person",
+     "planned_visits",
+     "completed_visits",
+     "visit_adherence_pct",
+     "attendance_pct",
+     "coverage_pct"
+    ],
+    "sort": {
+     "key": "person",
+     "dir": "ASC"
+    },
+    "filters": {
+     "period": {
+      "from": "2027-01-04",
+      "to": "2027-01-10"
+     }
+    }
+   },
+   "answer": {
+    "code": "RPT-14",
+    "title": "Employee Productivity",
+    "subject": "PERSON",
+    "period": {
+     "from": "2027-01-04",
+     "to": "2027-01-10"
+    },
+    "currency": "INR",
+    "columns": [
+     {
+      "key": "person",
+      "label": "Employee",
+      "type": "PERSON",
+      "sortable": true,
+      "total": false,
+      "helpText": null
+     },
+     {
+      "key": "planned_visits",
+      "label": "Planned",
+      "type": "COUNT",
+      "sortable": true,
+      "total": true,
+      "helpText": null
+     },
+     {
+      "key": "completed_visits",
+      "label": "Completed",
+      "type": "COUNT",
+      "sortable": true,
+      "total": true,
+      "helpText": null
+     },
+     {
+      "key": "visit_adherence_pct",
+      "label": "Adherence %",
+      "type": "PERCENT",
+      "sortable": true,
+      "total": true,
+      "helpText": null
+     },
+     {
+      "key": "attendance_pct",
+      "label": "Attendance %",
+      "type": "PERCENT",
+      "sortable": true,
+      "total": true,
+      "helpText": null
+     },
+     {
+      "key": "coverage_pct",
+      "label": "Coverage %",
+      "type": "PERCENT",
+      "sortable": true,
+      "total": true,
+      "helpText": null
+     }
+    ],
+    "rows": [
+     {
+      "key": "d6040310-e5b6-5714-9b03-93eb2a6993e5",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "person": {
+        "id": "d6040310-e5b6-5714-9b03-93eb2a6993e5",
+        "code": "EMP-1",
+        "name": "Field User",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING",
+       "coverage_pct": "NO_BASE"
+      }
+     },
+     {
+      "key": "8ff2b337-fe29-4122-86ec-9803a269c399",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "person": {
+        "id": "8ff2b337-fe29-4122-86ec-9803a269c399",
+        "code": "RPF-LATE",
+        "name": "Late joiner",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING",
+       "coverage_pct": "NO_BASE"
+      }
+     },
+     {
+      "key": "830a9aea-3579-5f33-8926-4353145ff1d1",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "person": {
+        "id": "830a9aea-3579-5f33-8926-4353145ff1d1",
+        "code": "EMP-1-A",
+        "name": "Org Admin",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING",
+       "coverage_pct": "NO_BASE"
+      }
+     },
+     {
+      "key": "c6a5af39-abe0-51fe-90ee-5771f188f45b",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": "71.43",
+       "person": {
+        "id": "c6a5af39-abe0-51fe-90ee-5771f188f45b",
+        "code": "KFX-A",
+        "name": "Person A",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING"
+      }
+     },
+     {
+      "key": "dfa0f561-5817-5fa5-ba35-701cde9b5e5a",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": "50.00",
+       "person": {
+        "id": "dfa0f561-5817-5fa5-ba35-701cde9b5e5a",
+        "code": "KFX-B",
+        "name": "Person B",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING"
+      }
+     },
+     {
+      "key": "fdac949b-4b72-5b2d-bb66-de567b107270",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": "80.00",
+       "person": {
+        "id": "fdac949b-4b72-5b2d-bb66-de567b107270",
+        "code": "KFX-C",
+        "name": "Person C",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING"
+      }
+     },
+     {
+      "key": "4accbca6-a9d3-54e2-836a-909aa8b69fbd",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "person": {
+        "id": "4accbca6-a9d3-54e2-836a-909aa8b69fbd",
+        "code": "EMP-1-M",
+        "name": "Sneha Kulkarni",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING",
+       "coverage_pct": "NO_BASE"
+      }
+     },
+     {
+      "key": "b4afab97-4105-523c-a6ef-38082301e0ba",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "person": {
+        "id": "b4afab97-4105-523c-a6ef-38082301e0ba",
+        "code": "KFX-V-VIEWEREXPORTER",
+        "name": "Viewer exporter",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING",
+       "coverage_pct": "NO_BASE"
+      }
+     },
+     {
+      "key": "ca40b64c-340f-585c-b6b5-1871b10f743c",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "person": {
+        "id": "ca40b64c-340f-585c-b6b5-1871b10f743c",
+        "code": "KFX-V-VIEWERFILER",
+        "name": "Viewer filer",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING",
+       "coverage_pct": "NO_BASE"
+      }
+     },
+     {
+      "key": "17c43f6d-0535-517b-8590-952ff02e346b",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "person": {
+        "id": "17c43f6d-0535-517b-8590-952ff02e346b",
+        "code": "KFX-V-VIEWERLINE",
+        "name": "Viewer line",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING",
+       "coverage_pct": "NO_BASE"
+      }
+     },
+     {
+      "key": "0b70c79c-43af-5673-8432-e80b07690c62",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "person": {
+        "id": "0b70c79c-43af-5673-8432-e80b07690c62",
+        "code": "KFX-V-VIEWERNORTH",
+        "name": "Viewer north",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING",
+       "coverage_pct": "NO_BASE"
+      }
+     },
+     {
+      "key": "f91fd72e-37b4-5d5c-a50d-a42427d08614",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "person": {
+        "id": "f91fd72e-37b4-5d5c-a50d-a42427d08614",
+        "code": "KFX-V-VIEWERSHALLOW",
+        "name": "Viewer shallow",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING",
+       "coverage_pct": "NO_BASE"
+      }
+     },
+     {
+      "key": "d2e5d7ed-859e-527f-8e36-41bc2270d3b9",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "person": {
+        "id": "d2e5d7ed-859e-527f-8e36-41bc2270d3b9",
+        "code": "KFX-V-VIEWERTERRITORY",
+        "name": "Viewer territory",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING",
+       "coverage_pct": "NO_BASE"
+      }
+     },
+     {
+      "key": "552c7999-b923-5903-a7a9-9623feb622a5",
+      "cells": {
+       "planned_visits": null,
+       "completed_visits": null,
+       "visit_adherence_pct": null,
+       "attendance_pct": null,
+       "coverage_pct": null,
+       "person": {
+        "id": "552c7999-b923-5903-a7a9-9623feb622a5",
+        "code": "KFX-V-VIEWERTWOFOLD",
+        "name": "Viewer twofold",
+        "node": null
+       }
+      },
+      "reasons": {
+       "planned_visits": "BUILDING",
+       "completed_visits": "BUILDING",
+       "visit_adherence_pct": "BUILDING",
+       "attendance_pct": "BUILDING",
+       "coverage_pct": "NO_BASE"
+      }
+     }
+    ],
+    "totals": {
+     "cells": {
+      "planned_visits": null,
+      "completed_visits": null,
+      "visit_adherence_pct": null,
+      "attendance_pct": null,
+      "coverage_pct": "68.75"
+     },
+     "reasons": {
+      "planned_visits": "BUILDING",
+      "completed_visits": "BUILDING",
+      "visit_adherence_pct": "BUILDING",
+      "attendance_pct": "BUILDING"
+     }
+    },
+    "tiles": [
+     {
+      "code": "visit_adherence_pct",
+      "label": "Visit adherence %",
+      "unit": "PERCENT",
+      "direction": "UP",
+      "value": null,
+      "reason": "BUILDING",
+      "definitionVersion": 1
+     },
+     {
+      "code": "productive_visit_pct",
+      "label": "Productive visit %",
+      "unit": "PERCENT",
+      "direction": "UP",
+      "value": null,
+      "reason": "BUILDING",
+      "definitionVersion": 1
+     },
+     {
+      "code": "coverage_pct",
+      "label": "Coverage %",
+      "unit": "PERCENT",
+      "direction": "UP",
+      "value": "64.71",
+      "numerator": "11.00",
+      "denominator": "17.00",
+      "level": "WARN",
+      "definitionVersion": 1
+     }
+    ],
+    "chart": null,
+    "pagination": {
+     "page": 1,
+     "pageSize": 100,
+     "total": 14
+    },
+    "generatedAt": "2027-01-11T04:30:00.000Z",
+    "asOf": "2027-01-05T18:30:00.000Z"
+   }
+  }
  ]
 }

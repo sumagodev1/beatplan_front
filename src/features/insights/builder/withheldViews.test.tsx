@@ -66,6 +66,8 @@ describe('a view with parts left out', () => {
     fireEvent.click(screen.getByTestId('view-save'));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(updateView.mock.calls).toEqual([['v1', { version: 3, name: 'Sales list 2' }]]);
+    // the page says the new name at once
+    await vi.waitFor(() => expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Sales list 2'));
     expect(screen.queryByTestId('view-save-changes')).toBeNull();
     expect(screen.getByTestId('builder-withheld-note')).toBeInTheDocument();
   });

@@ -15280,6 +15280,24 @@ export interface components {
             label: string;
         }[] | {
             id: string;
+            code: string;
+            name: string;
+            level: {
+                code: string;
+                label: string;
+            };
+            /** @enum {boolean} */
+            inactive?: true;
+        } | {
+            /** @enum {string} */
+            kind: "NODE" | "USER";
+            id: string;
+            code: string | null;
+            name: string;
+            /** @enum {boolean} */
+            inactive?: true;
+        } | {
+            id: string;
             code: string | null;
             name: string;
             node: string | null;
@@ -15315,12 +15333,12 @@ export interface components {
                 label: string;
             };
             /** @enum {string} */
-            subject: "PERSON" | "CUSTOMER" | "GROUP" | "RECORD";
+            subject: "PERSON" | "CUSTOMER" | "GROUP" | "RECORD" | "NODE";
             columns: {
                 key: string;
                 label: string;
                 /** @enum {string} */
-                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS";
+                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS" | "NODE" | "SUBJECT";
                 sortable: boolean;
                 total: boolean;
                 helpText: string | null;
@@ -15359,7 +15377,7 @@ export interface components {
                     key: string;
                     label: string;
                     /** @enum {string} */
-                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS";
+                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS" | "NODE" | "SUBJECT";
                     sortable: boolean;
                     total: boolean;
                     helpText: string | null;
@@ -15411,7 +15429,7 @@ export interface components {
             code: string;
             title: string;
             /** @enum {string} */
-            subject: "PERSON" | "CUSTOMER" | "GROUP" | "RECORD";
+            subject: "PERSON" | "CUSTOMER" | "GROUP" | "RECORD" | "NODE";
             period: {
                 from: string;
                 to: string;
@@ -15421,7 +15439,7 @@ export interface components {
                 key: string;
                 label: string;
                 /** @enum {string} */
-                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS";
+                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS" | "NODE" | "SUBJECT";
                 sortable: boolean;
                 total: boolean;
                 helpText: string | null;
@@ -15432,7 +15450,7 @@ export interface components {
                     [key: string]: components["schemas"]["ReportCell"];
                 };
                 reasons?: {
-                    [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE";
+                    [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE" | "PARTIAL" | "NOT_OPEN" | "WHOLE_MONTHS";
                 };
                 /** @enum {boolean} */
                 changedSinceClosure?: true;
@@ -15442,7 +15460,7 @@ export interface components {
                     [key: string]: components["schemas"]["ReportCell"];
                 };
                 reasons?: {
-                    [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE";
+                    [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE" | "PARTIAL" | "NOT_OPEN" | "WHOLE_MONTHS";
                 };
                 /** @enum {boolean} */
                 changedSinceClosure?: true;
@@ -15456,7 +15474,7 @@ export interface components {
                     key: string;
                     label: string;
                     /** @enum {string} */
-                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS";
+                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS" | "NODE" | "SUBJECT";
                 }[];
                 points: {
                     key: string;

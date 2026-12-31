@@ -296,7 +296,7 @@ export const enGuide = {
   'guide.report.columns.title': 'Which columns',
   'guide.report.columns.body': 'Show only what you need. What you may not see is not offered.',
   'guide.report.table.title': 'Read the lines',
-  'guide.report.table.body': 'Click the heading of a column to sort. The total is for the whole report, not only for this page.',
+  'guide.report.table.body': 'Click the heading of a column to sort. The last line is the total of the whole report, not only of this page. If you chose one team or area, it shows the figures of that one itself.',
   'guide.report.save.title': 'Keep it for next time',
   'guide.report.save.body': 'Press “{save}” and give it a name. Period, filters, columns and sorting are kept.',
   'guide.report.export.title': 'As a file',

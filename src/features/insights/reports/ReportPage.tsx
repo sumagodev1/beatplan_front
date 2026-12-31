@@ -43,7 +43,7 @@ import { useInsightFormat } from '../useInsightFormat';
 import { reportsApi } from './api';
 import { cellText, isNumeric, ReportCellView, type CellFormat } from './cells';
 import { HelpTip } from './HelpTip';
-import type { ReportColumn, ReportDefinition, ReportFilterField, ReportResult } from './schemas';
+import { totalsOf, type ReportColumn, type ReportDefinition, type ReportFilterField, type ReportResult } from './schemas';
 import { periodLength, REPORT_PICKERS, runRequestOf, tableOf, useReportState, type PickerParam, type ReportState } from './useReportState';
 
 type Api = Pick<typeof reportsApi, 'definition' | 'run'>;
@@ -68,6 +68,11 @@ function maxDaysOf(e: unknown): number | null {
   const hit = issues.find((i) => i.path === 'filters.period' && i.code === 'OUT_OF_RANGE');
   return typeof hit?.params?.maxDays === 'number' ? hit.params.maxDays : null;
 }
+/** §13.B6c (RPT-23): targets are set for a week or a month, so another period is refused. */
+const periodNotAllowed = (e: unknown) =>
+  isCode(e, 'VALIDATION_FAILED') &&
+  Array.isArray((e as ApiError).details) &&
+  ((e as ApiError).details as { path?: string; code?: string }[]).some((i) => i.path === 'filters.period' && i.code === 'NOT_ALLOWED');
 
 export function ReportPage({ code, backTo, backLabel, exportsPath, api = reportsApi, fetchOptions = insightsApi.filterOptions, viewsApi = builderApi }: ReportPageProps) {
   const def = useAsync(() => api.definition(code), [code]);
@@ -377,6 +382,10 @@ function RunAnswer({
         ...(Object.keys(a.totals.cells).length ? [{ key: '__total', cells: a.totals.cells, reasons: a.totals.reasons, changedSinceClosure: a.totals.changedSinceClosure, total: true as const }] : []),
       ]
     : [];
+  // §4.2c: a chosen node's own figures, not the sum of the rows; the line and a sentence below the table say whose
+  const whose = a ? totalsOf(a.totals.cells) : null;
+  // the totals follow the caller's own area when the rows are nodes of a chosen level (§13.B6c)
+  const ownArea = !whose && a?.subject === 'NODE' && s.values.level !== undefined;
   const columns: Column<Row>[] = (a?.columns ?? shownColumns).map((c, i) => ({
     key: c.key,
     header: c.label,
@@ -384,7 +393,10 @@ function RunAnswer({
     sortable: c.sortable,
     align: isNumeric(c.type) ? 'right' : 'left',
     cell: (r) => {
-      if (r.total && i === 0 && (r.cells[c.key] === null || r.cells[c.key] === undefined) && !r.reasons?.[c.key])
+      const blank = (r.cells[c.key] === null || r.cells[c.key] === undefined) && !r.reasons?.[c.key];
+      if (r.total && whose && (c.key === whose.key || (i === 0 && blank))) return <span className="font-semibold">{t('insights.reports.totalOf', { name: whose.name })}</span>;
+      if (r.total && ownArea && i === 0 && blank) return <span className="font-semibold">{t('insights.reports.totalOwnArea')}</span>;
+      if (r.total && i === 0 && blank)
         return <span className="font-semibold">{tn('insights.reports.total', a?.pagination.total ?? 0)}</span>;
       const view = <ReportCellView value={r.cells[c.key]} column={c} reason={r.reasons?.[c.key]} f={f} />;
       return r.total ? <span className="font-semibold">{view}</span> : view;
@@ -459,6 +471,12 @@ function RunAnswer({
         }
       />
     );
+  if (periodNotAllowed(res.error))
+    return (
+      <div data-testid="report-period-whole">
+        <EmptyState icon={CalendarClock} title={t('insights.reports.weekOrMonth')} description={t('insights.reports.weekOrMonthHint')} />
+      </div>
+    );
   if (lost) return <EmptyState icon={FileQuestion} title={t('insights.reports.choiceGone')} description={t('insights.reports.choiceGoneHint')} />;
   return (
     <InsightAnswer loading={res.loading && !a} error={res.error} onRetry={res.reload} exportAction={exportAction} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
@@ -495,7 +513,7 @@ function RunAnswer({
                     </Button>
                   }
                 />
-              ) : a.rows.length === 0 ? (
+              ) : a.rows.length === 0 && !whose ? (
                 <EmptyState compact title={t('insights.reports.noRows')} description={t('insights.reports.noRowsHint')} />
               ) : (
                 <DataTable
@@ -513,6 +531,11 @@ function RunAnswer({
                   rowClassName={(r) => (r.total ? 'bg-mint/60' : undefined)}
                   pageSize={1000}
                 />
+              )}
+              {whose && !pastEnd && (
+                <p className="border-t border-line px-4 py-2 text-xs text-ink-2" data-testid="report-totals-of">
+                  {t(a.rows.length ? 'insights.reports.totalOfHint' : 'insights.reports.totalOfOnly', { name: whose.name })}
+                </p>
               )}
               <HiddenPeople a={a} def={def} s={s} />
             </Outdated>

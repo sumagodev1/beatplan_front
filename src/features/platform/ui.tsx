@@ -30,8 +30,8 @@ export function LoadingState({ label }: { label?: string }) {
 
 /** 403: says which permission is missing (Phase 4 `details.permission`) or that the action belongs to the other channel. */
 export function ForbiddenState({ compact, error }: { compact?: boolean; error?: unknown }) {
-  const d = (error as { details?: { permission?: unknown } } | undefined)?.details;
-  const specific = error !== undefined && (typeof d?.permission === 'string' || (error as { code?: string }).code === 'CHANNEL_NOT_ALLOWED');
+  const d = (error as { details?: { permission?: unknown; tree?: unknown } } | undefined)?.details;
+  const specific = error !== undefined && (typeof d?.permission === 'string' || typeof d?.tree === 'string' || (error as { code?: string }).code === 'CHANNEL_NOT_ALLOWED');
   const v = specific ? platformErrorView(error) : null;
   return (
     <div data-testid="forbidden-state" data-code={(error as { code?: string } | undefined)?.code ?? 'FORBIDDEN'}>

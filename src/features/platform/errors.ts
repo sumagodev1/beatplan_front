@@ -418,6 +418,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       }
       if (typeof d.reason === 'string' && hasMessage(`err.FORBIDDEN.${d.reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.FORBIDDEN.${d.reason}`)) };
       if (typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
+      // Phase 11 §13.B6c: the rows are nodes of this tree, and the person's data scope opens none of them
+      if (typeof d.tree === 'string') return { code: e.code, title: title(e.code), message: t(hasMessage(`err.FORBIDDEN.tree.${d.tree}`) ? key(`err.FORBIDDEN.tree.${d.tree}`) : 'err.FORBIDDEN.tree') };
       return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN') };
     case 'CHANNEL_NOT_ALLOWED':
       if (typeof d.permission === 'string') return { code: e.code, title: t('rbac.denied.channel.title'), message: t('rbac.denied.channel.perm', { name: permissionNamer(d.permission) }) };

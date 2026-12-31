@@ -3,6 +3,12 @@
  * 1900–2199 date range, the half-day choices of a leave request as the server reads them.
  */
 export const enP11 = {
+  // P11-K75 (B5): visits moved to another day and rejected unplanned visits
+  'p11.vis.moved': 'Moved to another day',
+  'p11.vis.rejected': 'and {n} rejected, not counted',
+  'p11.vis.rejected.one': 'and {n} rejected, not counted',
+  // P11-K82: figures about targets on a dashboard card
+  'err.field.NOT_ALLOWED.NO_TARGET_TYPE': 'Targets are not set up yet: add an active type of target to the master lists first.',
   // §13.B0 attendance totals: `leaveDays` with `halfDayLeaveNotWorked` as a hint
   'p11.att.inclHalfDays': 'incl. {n} half days',
   'p11.att.inclHalfDays.one': 'incl. {n} half day',
@@ -81,6 +87,7 @@ export const enP11 = {
   'insights.hiddenOnly': 'Only people you can’t see here had a value',
   'insights.targetPartial': 'No achievement here, because some people in this target can’t be seen by you',
   'insights.notAvailable': 'This figure is not available here',
+  'insights.noPrevious': 'No comparison with the period before: {why}',
   // W2 dashboards (§3.2 kpi_row widgets)
   'insights.row.visits': 'Visits',
   'insights.row.business': 'Sales and collection',
@@ -702,6 +709,9 @@ export const enP11 = {
   'p11.work.openVisit': 'Open the {visit}',
   'ap.cancel.HANDED_OVER': 'The work was handed over to somebody else, so this request was cancelled.',
   'ap.cancel.WORK_NOT_CURRENT': 'The work had meanwhile been moved, handed over, done or cancelled, so this request was closed.',
+  // B5: steps of figures that are calculated on the spot
+  'err.field.CALCULATED_RANGE_TOO_LONG': 'These figures can be shown in steps for at most {maxDays} days. Choose a shorter period, fewer KPIs or no comparison.',
+  'err.field.CALCULATED_RANGE_TOO_LONG.none': 'These figures cannot be shown in steps with this comparison. Choose fewer KPIs, no comparison or no steps.',
   // P11-C65 / P11-C51 (§2.4): hand-over at an exit or transfer
   'handover.systemReason.HANDED_OVER': 'Handed over (exit or transfer)',
   'err.CONFLICT.RECEIVER_NOT_AVAILABLE': 'The person who would take over this work can no longer take it. The request stays open and nothing was moved: reject it and choose somebody else.',

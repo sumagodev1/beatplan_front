@@ -30,6 +30,8 @@ export const kpiValueSchema = z
     definitionVersion: z.number().int(),
     definitionChanged: z.object({ from: isoDate, version: z.number().int() }).optional(),
     previous: decSchema.nullable().optional(),
+    /** B5: why `previous` is null (a NoValue reason, or WEB_ONLY: for the phone only, the web shows the comparison). */
+    previousReason: nullReason.optional(),
     previousPeriod: z.object({ from: isoDate, to: isoDate }).optional(),
     changePct: decSchema.nullable().optional(),
     changePoints: decSchema.nullable().optional(),

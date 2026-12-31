@@ -5,7 +5,7 @@
  * the KPI's place in the widget's list (fixed order), never its rank.
  */
 import { useMemo } from 'react';
-import { useAsync } from '@/auth/hooks';
+import { Outdated, useAnswer } from '../useAnswer';
 import { t } from '@/i18n';
 import { ChartCard, LineChartX, SERIES } from '@/components/charts';
 import { insightsApi } from '../api';
@@ -50,9 +50,10 @@ export function VisitTrend({ codes, subject, period, filters, oneDay, title, fet
   const bucket: KpiBucket | null = allowed.includes('DAY') ? 'DAY' : !allowed.length ? null : length !== null && length > HALF_YEAR_DAYS ? 'MONTH' : 'WEEK';
   const heading = typeof title === 'function' ? title(bucket ?? 'MONTH') : title;
   const key = JSON.stringify([codes, subject, asked, filters ?? null, bucket]);
-  const res = useAsync(
+  // another question: the old line is dimmed and inert at once (useAnswer, Outdated)
+  const res = useAnswer(
     bucket ? () => fetchValues({ codes: [...codes], ...(subject ? { subject } : {}), ...(filters && Object.keys(filters).length ? { filters } : {}), period: asked, bucket }) : null,
-    [key],
+    key,
   );
   const a = res.data;
   const shown = useMemo(() => (a ? a.items.filter((i) => !a.omitted.some((o) => o.code === i.code)) : []), [a]);
@@ -74,25 +75,27 @@ export function VisitTrend({ codes, subject, period, filters, oneDay, title, fet
     <section data-testid={testId} aria-busy={res.loading}>
       <InsightAnswer
         card
-        loading={res.loading}
+        loading={res.loading && !a}
         error={res.error}
-        empty={!!a && (shown.length === 0 || days.length === 0)}
+        empty={!res.stale && !!a && (shown.length === 0 || days.length === 0)}
         onRetry={res.reload}
         emptyTitle={t('insights.kpiRow.empty')}
         skeleton={<div className="h-64 animate-pulse rounded-xl bg-surface-2" />}
       >
         {a && (
-          <ChartCard
-            title={heading}
-            description={description}
-            table={{
-              columns: [t(bucket === 'DAY' ? 'insights.breakdown.day' : 'insights.trend.step'), ...shown.map((k) => k.label)],
-              rows: days.map((d, i) => [d.from === d.to ? fmt.date(d.from) : t('insights.period.range', { from: fmt.date(d.from), to: fmt.date(d.to) }), ...shown.map((k) => cell(k, i))]),
-            }}
-          >
-            <InsightNotes answer={a} className="mb-2" />
-            <LineChartX data={data} xKey="date" series={series} />
-          </ChartCard>
+          <Outdated stale={res.stale}>
+            <ChartCard
+              title={heading}
+              description={description}
+              table={{
+                columns: [t(bucket === 'DAY' ? 'insights.breakdown.day' : 'insights.trend.step'), ...shown.map((k) => k.label)],
+                rows: days.map((d, i) => [d.from === d.to ? fmt.date(d.from) : t('insights.period.range', { from: fmt.date(d.from), to: fmt.date(d.to) }), ...shown.map((k) => cell(k, i))]),
+              }}
+            >
+              <InsightNotes answer={a} className="mb-2" />
+              <LineChartX data={data} xKey="date" series={series} />
+            </ChartCard>
+          </Outdated>
         )}
       </InsightAnswer>
     </section>

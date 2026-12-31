@@ -7736,6 +7736,145 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Datasets I may build reports on, in the order to show */
+        get: operations["BuilderController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/datasets/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fields of a dataset that I may use, with their operators, aggregates and sensitivity. 404: unknown; 403 FORBIDDEN or MODULE_NOT_ENABLED: a key or module of the dataset is missing */
+        get: operations["BuilderController_describe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/datasets/{key}/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Up to 50 values of one field, only of rows I may see. 400 UNKNOWN_FIELD; 403 FIELD_NOT_ALLOWED: a field without its permission */
+        get: operations["BuilderController_values"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview of a query: one page of rows, or of groups with subtotals per level and the totals. 400 VALIDATION_FAILED (UNKNOWN_FIELD, OPERATOR_NOT_ALLOWED, TOO_MANY_GROUPS, …); 403 FIELD_NOT_ALLOWED; 404: an id out of my scope; 503 REPORT_TIMEOUT; 429 RATE_LIMITED TOO_MANY_RUNNING */
+        post: operations["BuilderController_query"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My views, system views and views shared with me, of what I may open */
+        get: operations["ViewsController_list"];
+        put?: never;
+        /** Save a view; checked as my own run. 409 DUPLICATE: a view of mine with this name; 400 TOO_MANY: 200 views; 403 without report.view.share when shared; 400 a role that is not an active role of the organization */
+        post: operations["ViewsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/views/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A view with its query; filter values I may not know are { restricted: true } or { hidden: true }. 404: not mine, not shared with me, or about something I may not open */
+        get: operations["ViewsController_get"];
+        put?: never;
+        post?: never;
+        /** Delete a view, or hide a system view (report.view.share with ORG scope) */
+        delete: operations["ViewsController_remove"];
+        options?: never;
+        head?: never;
+        /** Change name, query or sharing: the owner, or report.view.share with ORG scope for a shared view. 409 CONFLICT: another version; 403: a system view or not mine */
+        patch: operations["ViewsController_update"];
+        trace?: never;
+    };
+    "/api/v1/reports/views/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a view with my own scope, rights and language: columns I may not see are left out (hiddenFields); a filter, group or sort on one is 403 FIELD_NOT_ALLOWED; a filter outside my access gives no rows (restricted) */
+        post: operations["ViewsController_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/views/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save a copy as my own private view, without the filter values I may not know (dropped) */
+        post: operations["ViewsController_copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports": {
         parameters: {
             query?: never;
@@ -7743,7 +7882,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Reports I may open, in the order to show, with their headings */
+        /** Reports I may open, in the order to show, with their headings, and the shared and system views (B8) */
         get: operations["ReportsController_list"];
         put?: never;
         post?: never;
@@ -8630,7 +8769,7 @@ export interface components {
         };
         ErrorBody: {
             /** @enum {string} */
-            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE" | "EXPORT_NOT_READY" | "EXPORT_EXPIRED" | "EXPORT_SCOPE_CHANGED" | "REPORT_TIMEOUT";
+            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE" | "EXPORT_NOT_READY" | "EXPORT_EXPIRED" | "EXPORT_SCOPE_CHANGED" | "REPORT_TIMEOUT" | "REPORT_BUILDING";
             message: string;
             details?: unknown;
             retryable: boolean;
@@ -10225,6 +10364,12 @@ export interface components {
             active: boolean;
             /** @enum {string|null} */
             inactiveReason: "MODE_DISABLED" | "CONSENT_REQUIRED" | "NOT_TRACKING_DAY" | "OUTSIDE_HOURS" | "NOT_CHECKED_IN" | null;
+            /** @description The date that decided at `serverTime`, and whether it is a tracking day. A shift counts as one day: with tracking hours over midnight it is the date on which the hours began, without hours the date of the open attendance day until that day closes by itself, else the calendar date. `inactiveReason` NOT_TRACKING_DAY always speaks of the calendar date of `serverTime`; a shift of a day off that runs into a tracking day is OUTSIDE_HOURS with `trackingDay` false. `until`: when the open attendance day that was looked at closes by itself; nothing after it counts for that shift (null: none is open at `serverTime`, or it is outside the tracking hours). Null with MODE_DISABLED. A server that does not send it judges every position by its own calendar date. */
+            decidedBy: {
+                date: string;
+                trackingDay: boolean;
+                until: string | null;
+            } | null;
             consent: components["schemas"]["TrackingConsentState"];
             uploadEveryMinutes: number;
             batchMaxSamples: number;
@@ -10289,6 +10434,12 @@ export interface components {
             active: boolean;
             /** @enum {string|null} */
             inactiveReason: "MODE_DISABLED" | "CONSENT_REQUIRED" | "NOT_TRACKING_DAY" | "OUTSIDE_HOURS" | "NOT_CHECKED_IN" | null;
+            /** @description The date that decided at `serverTime`, and whether it is a tracking day. A shift counts as one day: with tracking hours over midnight it is the date on which the hours began, without hours the date of the open attendance day until that day closes by itself, else the calendar date. `inactiveReason` NOT_TRACKING_DAY always speaks of the calendar date of `serverTime`; a shift of a day off that runs into a tracking day is OUTSIDE_HOURS with `trackingDay` false. `until`: when the open attendance day that was looked at closes by itself; nothing after it counts for that shift (null: none is open at `serverTime`, or it is outside the tracking hours). Null with MODE_DISABLED. A server that does not send it judges every position by its own calendar date. */
+            decidedBy: {
+                date: string;
+                trackingDay: boolean;
+                until: string | null;
+            } | null;
             serverTime: string;
         };
         LivePosition: {
@@ -10459,7 +10610,7 @@ export interface components {
             subjectName: string | null;
             subjects: number;
             /** @enum {string} */
-            kind: "LIVE_VIEW" | "TIMELINE_VIEW" | "DISTANCE_VIEW" | "DAY_DETAIL" | "EXPORT" | "VISIT_DETAIL";
+            kind: "LIVE_VIEW" | "TIMELINE_VIEW" | "DISTANCE_VIEW" | "DAY_DETAIL" | "EXPORT" | "VISIT_DETAIL" | "FORM_ANSWER";
             rangeFrom: string | null;
             rangeTo: string | null;
             ip: string | null;
@@ -13536,6 +13687,8 @@ export interface components {
                 version: number;
                 formKey: string;
                 formVersion: number;
+                /** @enum {boolean} */
+                positionsHidden?: true;
             };
             form: {
                 key: string;
@@ -14685,8 +14838,12 @@ export interface components {
                 contentType: string;
                 sizeBytes: number | null;
                 createdAt: string;
-                downloadUrl: string;
-                expiresAt: string;
+                downloadUrl: string | null;
+                expiresAt: string | null;
+                /** @enum {string} */
+                reason?: "POSITION_NOT_REMOVABLE";
+                /** @enum {boolean} */
+                positionRemoved?: true;
             }[];
         };
         KpiThresholds: {
@@ -15110,6 +15267,11 @@ export interface components {
             page: number;
             hasMore: boolean;
         };
+        ReportMetersCell: {
+            value: string;
+            /** @enum {boolean} */
+            over?: true;
+        };
         ReportCell: string | boolean | (null) | {
             code: string;
             label: string;
@@ -15123,7 +15285,11 @@ export interface components {
             node: string | null;
             /** @enum {boolean} */
             inactive?: true;
-        };
+        } | {
+            id: string;
+            code: string | null;
+            name: string;
+        } | components["schemas"]["ReportMetersCell"];
         ReportList: {
             reports: {
                 code: string;
@@ -15148,11 +15314,13 @@ export interface components {
                 code: string;
                 label: string;
             };
+            /** @enum {string} */
+            subject: "PERSON" | "CUSTOMER" | "GROUP" | "RECORD";
             columns: {
                 key: string;
                 label: string;
                 /** @enum {string} */
-                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS";
                 sortable: boolean;
                 total: boolean;
                 helpText: string | null;
@@ -15168,8 +15336,9 @@ export interface components {
             defaultPeriod: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
             maxDays: number;
             fileMaxDays: number;
-            pickers: ("NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER")[];
+            pickers: ("NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER" | "BEAT")[];
             includeInactive: boolean;
+            exportNarrower?: boolean;
             filters: {
                 key: string;
                 label: string;
@@ -15179,10 +15348,30 @@ export interface components {
                     value: string;
                     label: string;
                 }[];
+                /** @enum {boolean} */
+                single?: true;
                 min?: number;
                 max?: number;
             }[];
             pageSizes: number[];
+            detail: {
+                columns: {
+                    key: string;
+                    label: string;
+                    /** @enum {string} */
+                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS";
+                    sortable: boolean;
+                    total: boolean;
+                    helpText: string | null;
+                }[];
+                defaultColumns: string[];
+                defaultSort: {
+                    key: string;
+                    /** @enum {string} */
+                    dir: "ASC" | "DESC";
+                };
+                hiddenFields: string[];
+            } | null;
         };
         ReportRunFilters: {
             period?: components["schemas"]["FigurePeriod"];
@@ -15194,6 +15383,10 @@ export interface components {
             teamId?: string;
             /** Format: uuid */
             userId?: string;
+            /** Format: uuid */
+            customerId?: string;
+            /** Format: uuid */
+            beatId?: string;
             includeInactive?: boolean;
         } & {
             [key: string]: boolean | number | string | string[];
@@ -15208,6 +15401,7 @@ export interface components {
                 dir: "ASC" | "DESC";
             };
             q?: string;
+            groupKey?: string;
             /** @default 1 */
             page: number;
             /** @default 25 */
@@ -15216,6 +15410,8 @@ export interface components {
         ReportResult: {
             code: string;
             title: string;
+            /** @enum {string} */
+            subject: "PERSON" | "CUSTOMER" | "GROUP" | "RECORD";
             period: {
                 from: string;
                 to: string;
@@ -15225,7 +15421,7 @@ export interface components {
                 key: string;
                 label: string;
                 /** @enum {string} */
-                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS";
                 sortable: boolean;
                 total: boolean;
                 helpText: string | null;
@@ -15238,6 +15434,8 @@ export interface components {
                 reasons?: {
                     [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE";
                 };
+                /** @enum {boolean} */
+                changedSinceClosure?: true;
             }[];
             totals: {
                 cells: {
@@ -15246,8 +15444,11 @@ export interface components {
                 reasons?: {
                     [key: string]: "SCOPE" | "BUILDING" | "RETENTION" | "NO_BASE";
                 };
+                /** @enum {boolean} */
+                changedSinceClosure?: true;
             };
             tiles: components["schemas"]["KpiValue"][];
+            tilesIgnore?: string[];
             chart: {
                 /** @enum {string} */
                 kind: "BAR" | "LINE" | "SHARE";
@@ -15255,7 +15456,7 @@ export interface components {
                     key: string;
                     label: string;
                     /** @enum {string} */
-                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON";
+                    type: "TEXT" | "COUNT" | "NUMBER" | "MONEY" | "PERCENT" | "DISTANCE" | "DURATION" | "DATE" | "DATETIME" | "BOOLEAN" | "LABEL" | "LABELS" | "PERSON" | "CUSTOMER" | "METERS";
                 }[];
                 points: {
                     key: string;
@@ -15274,6 +15475,8 @@ export interface components {
             hiddenPeople?: true;
             hiddenPeopleWhy?: ("LEFT" | "NOT_VISIBLE")[];
             hiddenFields?: string[];
+            /** @enum {boolean} */
+            structureChangedSinceClosure?: true;
             /** @enum {string} */
             incomplete?: "BUILDING" | "RETENTION";
         };
@@ -15302,6 +15505,17 @@ export interface components {
         ExportSourceRef: {
             /** @enum {string} */
             list: "CUSTOMERS";
+        } | {
+            report: string;
+        } | {
+            /** Format: uuid */
+            view: string;
+        } | {
+            query: {
+                dataset: string;
+            } & {
+                [key: string]: unknown;
+            };
         };
         CustomerExportFilters: {
             search?: string;
@@ -15326,7 +15540,10 @@ export interface components {
             beatId?: string;
         };
         ExportCreateRequest: {
-            source: components["schemas"]["ExportSourceRef"];
+            source: {
+                /** @enum {string} */
+                list: "CUSTOMERS";
+            };
             /** @default {} */
             filters: components["schemas"]["CustomerExportFilters"];
             /** @enum {string} */
@@ -15334,6 +15551,36 @@ export interface components {
             /** @enum {string} */
             locale?: "en" | "hi" | "mr";
         };
+        ExportReportRequest: {
+            source: {
+                report: string;
+            };
+            /** @default {} */
+            filters: components["schemas"]["ReportRunFilters"];
+            columns?: string[];
+            sort?: {
+                key: string;
+                /** @enum {string} */
+                dir: "ASC" | "DESC";
+            };
+            q?: string;
+            groupKey?: string;
+            /** @enum {string} */
+            format: "CSV" | "XLSX" | "PDF";
+            /** @enum {string} */
+            locale?: "en" | "hi" | "mr";
+        };
+        ExportViewRequest: {
+            source: {
+                /** Format: uuid */
+                view: string;
+            };
+            /** @enum {string} */
+            format: "CSV" | "XLSX" | "PDF";
+            /** @enum {string} */
+            locale?: "en" | "hi" | "mr";
+        };
+        ExportRequestBody: components["schemas"]["ExportCreateRequest"] | components["schemas"]["ExportReportRequest"];
         ExportJob: {
             /** Format: uuid */
             id: string;
@@ -15353,7 +15600,7 @@ export interface components {
             status: "QUEUED" | "RUNNING" | "READY" | "FAILED" | "CANCELLED" | "EXPIRED";
             reason: string | null;
             /** @enum {string|null} */
-            waiting: "DATABASE_BUSY" | null;
+            waiting: "DATABASE_BUSY" | "REPORT_BUILDING" | null;
             rows: number;
             totalRows: number;
             totalEstimated: boolean;
@@ -15376,6 +15623,7 @@ export interface components {
         ExportOptions: {
             available: boolean;
             lists: "CUSTOMERS"[];
+            narrower?: "CUSTOMERS"[];
             formats: {
                 /** @enum {string} */
                 format: "CSV" | "XLSX" | "PDF";
@@ -17823,6 +18071,8 @@ export interface components {
             operationId: string;
             clientTime: string | null;
             createdAt: string;
+            /** @enum {boolean} */
+            positionsHidden?: true;
         };
         FormSubmissionList: components["schemas"]["FormSubmission"][];
         MyFormSubmission: {
@@ -17846,6 +18096,8 @@ export interface components {
             operationId: string;
             clientTime: string | null;
             createdAt: string;
+            /** @enum {boolean} */
+            positionsHidden?: true;
             formLabels: components["schemas"]["LanguageLabels"] | null;
         };
         MyFormSubmissionPage: {
@@ -18060,6 +18312,8 @@ export interface components {
         FileDownloadTicket: {
             url: string;
             expiresAt: string;
+            /** @enum {boolean} */
+            positionRemoved?: true;
         };
         FilePurposeView: {
             key: string;
@@ -18148,6 +18402,12 @@ export interface components {
             radiusResult?: string | null;
             noFixReason?: string | null;
             checkInDistanceM?: number | null;
+            /** @enum {boolean} */
+            checkInDistanceRounded?: true;
+            /** @enum {boolean} */
+            checkInDistanceOver?: true;
+            /** @enum {boolean} */
+            positionsHidden?: true;
             checkInAccuracyM?: number | null;
             durationMin?: number | null;
             productive?: boolean;
@@ -18220,6 +18480,8 @@ export interface components {
             clientCheckOutAt?: string | null;
             source?: string;
             leaveTypeCode?: string | null;
+            /** @enum {boolean} */
+            positionsHidden?: true;
         };
         MasterValueRecord: {
             /** Format: uuid */
@@ -18569,6 +18831,8 @@ export interface components {
             events: components["schemas"]["AttendanceEventRow"][];
             corrections: components["schemas"]["AttendanceCorrectionRow"][];
             selfie: components["schemas"]["FileMeta"] | null;
+            /** @enum {boolean} */
+            positionsHidden?: true;
             visits: {
                 planned: number;
                 completed: number;
@@ -18810,6 +19074,8 @@ export interface components {
             customData: {
                 [key: string]: unknown;
             };
+            /** @enum {boolean} */
+            positionsHidden?: true;
         };
         TaskEvidence: {
             fileIds?: string[];
@@ -19731,6 +19997,280 @@ export interface components {
             /** @enum {boolean} */
             deleted: true;
         };
+        BuilderField: {
+            key: string;
+            label: string;
+            /** @enum {string} */
+            type: "text" | "number" | "money" | "date" | "datetime" | "time" | "status" | "master" | "boolean" | "percent" | "duration" | "km" | "meters" | "user" | "node" | "customer";
+            operators: ("eq" | "neq" | "in" | "notIn" | "contains" | "startsWith" | "gt" | "gte" | "lt" | "lte" | "between" | "isEmpty" | "isNotEmpty" | "lastDays" | "thisWeek" | "thisMonth")[];
+            groupable: boolean;
+            aggregates: ("COUNT" | "COUNT_DISTINCT" | "SUM" | "AVG" | "MIN" | "MAX")[];
+            aggregatable: boolean;
+            sortable: boolean;
+            /** @enum {string} */
+            sensitivity: "NONE" | "CONTACT" | "LOCATION" | "RESTRICTED";
+            permission: string | null;
+            dateField: boolean;
+            values?: {
+                code: string;
+                label: string;
+            }[];
+            custom: boolean;
+        };
+        BuilderRelation: {
+            key: string;
+            label: string;
+            dataset: string;
+            fields: components["schemas"]["BuilderField"][];
+        };
+        BuilderDatasetList: {
+            datasets: {
+                key: string;
+                label: string;
+                /** @enum {string} */
+                kind: "CORE" | "RECORD";
+            }[];
+        };
+        BuilderDataset: {
+            key: string;
+            label: string;
+            /** @enum {string} */
+            kind: "CORE" | "RECORD";
+            fields: components["schemas"]["BuilderField"][];
+            dateFields: string[];
+            defaultDateField: string | null;
+            /** @enum {string|null} */
+            defaultPeriod: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS" | null;
+            relations: components["schemas"]["BuilderRelation"][];
+            ageing: boolean;
+        };
+        BuilderValuesQuery: {
+            field: string;
+            q?: string;
+        };
+        BuilderValues: {
+            values: {
+                value: string;
+                label: string;
+            }[];
+        };
+        BuilderFilter: {
+            field: string;
+            /** @enum {string} */
+            op: "eq" | "neq" | "in" | "notIn" | "contains" | "startsWith" | "gt" | "gte" | "lt" | "lte" | "between" | "isEmpty" | "isNotEmpty" | "lastDays" | "thisWeek" | "thisMonth";
+            value?: (string | number | boolean) | (string | number)[];
+        };
+        ReportQuery: {
+            dataset: string;
+            period?: {
+                /** @enum {string} */
+                preset: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "LAST_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_7_DAYS" | "LAST_30_DAYS";
+            } | {
+                from: string;
+                to: string;
+            };
+            dateField?: string;
+            /** @default [] */
+            columns: {
+                field: string;
+                label?: string;
+            }[];
+            /** @default [] */
+            filters: components["schemas"]["BuilderFilter"][];
+            /** @default [] */
+            groupBy: {
+                field: string;
+                /** @enum {string} */
+                bucket?: "DAY" | "WEEK" | "MONTH";
+            }[];
+            /** @default [] */
+            aggregates: {
+                /** @enum {string} */
+                fn: "COUNT" | "COUNT_DISTINCT" | "SUM" | "AVG" | "MIN" | "MAX";
+                field?: string;
+                label?: string;
+            }[];
+            /** @default [] */
+            rollups: {
+                relation: string;
+                /** @enum {string} */
+                fn: "COUNT" | "COUNT_DISTINCT" | "SUM" | "AVG" | "MIN" | "MAX";
+                field?: string;
+                filters?: components["schemas"]["BuilderFilter"][];
+                label?: string;
+            }[];
+            /** @default [] */
+            sort: {
+                by: string;
+                /** @enum {string} */
+                dir: "ASC" | "DESC";
+            }[];
+            chart?: {
+                /** @enum {string} */
+                kind: "BAR" | "LINE" | "PIE";
+                x: string;
+                y: string[];
+            };
+        };
+        BuilderQueryRequest: {
+            query: components["schemas"]["ReportQuery"];
+            /** @default 1 */
+            page: number;
+            /** @default 50 */
+            pageSize: 25 | 50 | 100;
+        };
+        BuilderMeters: {
+            value: string;
+            /** @enum {boolean} */
+            over?: true;
+        };
+        BuilderCell: string | boolean | (null) | {
+            code: string;
+            label: string;
+        } | {
+            id: string;
+            name: string;
+        } | components["schemas"]["BuilderMeters"];
+        ReportQueryResult: {
+            columns: {
+                key: string;
+                label: string;
+                /** @enum {string} */
+                type: "text" | "number" | "money" | "date" | "datetime" | "time" | "status" | "master" | "boolean" | "percent" | "duration" | "km" | "meters" | "user" | "node" | "customer";
+                /** @enum {string} */
+                kind: "FIELD" | "GROUP" | "AGGREGATE" | "ROLLUP";
+            }[];
+            rows: {
+                cells: {
+                    [key: string]: components["schemas"]["BuilderCell"];
+                };
+                level?: number;
+            }[];
+            total: number;
+            page: number;
+            pageSize: number;
+            totals: {
+                [key: string]: components["schemas"]["BuilderCell"];
+            } | null;
+            hiddenFields: string[];
+            limited: boolean;
+            restricted: boolean;
+            period: {
+                from: string;
+                to: string;
+            } | null;
+            chart: {
+                points: {
+                    x: components["schemas"]["BuilderCell"];
+                    y: (string | null)[];
+                }[];
+            } | null;
+        };
+        SavedViewWrite: {
+            /** @enum {string} */
+            source: "BUILDER";
+            name: string;
+            query: components["schemas"]["ReportQuery"];
+        } | {
+            /** @enum {string} */
+            source: "STANDARD";
+            name: string;
+            report: string;
+            query: {
+                columns?: string[];
+                /** @default {} */
+                filters: components["schemas"]["ReportRunFilters"];
+                sort?: {
+                    key: string;
+                    /** @enum {string} */
+                    dir: "ASC" | "DESC";
+                };
+            };
+        };
+        SavedViewCreate: {
+            view: components["schemas"]["SavedViewWrite"];
+            share?: {
+                /** @enum {string} */
+                visibility: "PRIVATE" | "SHARED";
+                /** @default [] */
+                roleIds: string[];
+            };
+        };
+        SavedViewUpdate: {
+            version: number;
+            name?: string;
+            query?: unknown;
+            share?: {
+                /** @enum {string} */
+                visibility: "PRIVATE" | "SHARED";
+                /** @default [] */
+                roleIds: string[];
+            };
+        };
+        SavedViewCopy: {
+            name?: string;
+        };
+        SavedViewRun: {
+            /** @default 1 */
+            page: number;
+            /** @default 50 */
+            pageSize: 25 | 50 | 100;
+        };
+        SavedView: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            source: "STANDARD" | "BUILDER";
+            report: string | null;
+            query: unknown;
+            withheld: boolean;
+            owner: {
+                id: string | null;
+                name: string;
+            };
+            mine: boolean;
+            /** @enum {string} */
+            visibility: "PRIVATE" | "SHARED";
+            roleIds: string[];
+            system: boolean;
+            canEdit: boolean;
+            canShare: boolean;
+            version: number;
+            updatedAt: string;
+        };
+        SavedViewList: {
+            views: components["schemas"]["SavedView"][];
+        };
+        SavedViewCopied: {
+            view: components["schemas"]["SavedView"];
+            dropped: string[];
+        };
+        SavedViewResult: {
+            view: {
+                id: string;
+                name: string;
+                /** @enum {string} */
+                source: "STANDARD" | "BUILDER";
+                report: string | null;
+            };
+            builder: components["schemas"]["ReportQueryResult"] | null;
+            report: components["schemas"]["ReportResult"] | null;
+            restricted: boolean;
+        };
+        SavedViewDeleted: {
+            id: string;
+            /** @enum {boolean} */
+            deleted: true;
+        };
+        ExportQueryRequest: {
+            source: {
+                query: components["schemas"]["ReportQuery"];
+            };
+            /** @enum {string} */
+            format: "CSV" | "XLSX" | "PDF";
+            /** @enum {string} */
+            locale?: "en" | "hi" | "mr";
+        };
         LeaveRequestCreate: {
             /** Format: uuid */
             id?: string;
@@ -20045,6 +20585,10 @@ export interface components {
             radiusResult: string | null;
             noFixReason?: string | null;
             checkInDistanceM: number | null;
+            /** @enum {boolean} */
+            checkInDistanceRounded?: true;
+            /** @enum {boolean} */
+            checkInDistanceOver?: true;
             flags: string[];
             participantCount: number;
             /** Format: uuid */
@@ -20171,6 +20715,10 @@ export interface components {
             radiusResult: string | null;
             noFixReason?: string | null;
             checkInDistanceM: number | null;
+            /** @enum {boolean} */
+            checkInDistanceRounded?: true;
+            /** @enum {boolean} */
+            checkInDistanceOver?: true;
             flags: string[];
             participantCount: number;
             /** Format: uuid */
@@ -20179,6 +20727,8 @@ export interface components {
             /** Format: uuid */
             exceptionId: string | null;
             version: number;
+            /** @enum {boolean} */
+            positionsHidden?: true;
             notes: string | null;
             missedReason: string | null;
             checkInLat: number | null;
@@ -20481,6 +21031,8 @@ export interface components {
             customData: {
                 [key: string]: unknown;
             };
+            /** @enum {boolean} */
+            positionsHidden?: true;
         };
         ExpenseClaimDetail: {
             /** Format: uuid */
@@ -20526,6 +21078,8 @@ export interface components {
             customData: {
                 [key: string]: unknown;
             };
+            /** @enum {boolean} */
+            positionsHidden?: true;
             history: components["schemas"]["ExpenseClaimHistoryEntry"][];
         };
         MobileExpenseClaimsQuery: {
@@ -32265,7 +32819,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ExportCreateRequest"];
+                "application/json": components["schemas"]["ExportRequestBody"] | components["schemas"]["ExportViewRequest"] | components["schemas"]["ExportQueryRequest"];
             };
         };
         responses: {
@@ -38551,7 +39105,7 @@ export interface operations {
             query?: {
                 subjectUserId?: string;
                 actorUserId?: string;
-                kind?: "LIVE_VIEW" | "TIMELINE_VIEW" | "DISTANCE_VIEW" | "DAY_DETAIL" | "EXPORT" | "VISIT_DETAIL";
+                kind?: "LIVE_VIEW" | "TIMELINE_VIEW" | "DISTANCE_VIEW" | "DAY_DETAIL" | "EXPORT" | "VISIT_DETAIL" | "FORM_ANSWER";
                 from?: string;
                 to?: string;
                 page?: number;
@@ -40823,7 +41377,7 @@ export interface operations {
             query: {
                 for: "KPI" | "DASHBOARD" | "REPORT" | "DATASET" | "CALENDAR" | "MAP";
                 key?: string;
-                kind: "NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER";
+                kind: "NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER" | "BEAT";
                 q?: string;
                 ids?: string;
                 includeInactive?: "true" | "false";
@@ -40865,7 +41419,7 @@ export interface operations {
             query: {
                 for: "KPI" | "DASHBOARD" | "REPORT" | "DATASET" | "CALENDAR" | "MAP";
                 key?: string;
-                kind: "NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER";
+                kind: "NODE" | "TERRITORY_NODE" | "TEAM" | "EMPLOYEE" | "CUSTOMER" | "BEAT";
                 q?: string;
                 ids?: string;
                 includeInactive?: "true" | "false";
@@ -41216,6 +41770,407 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["DashboardTemplate"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BuilderController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BuilderDatasetList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BuilderController_describe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BuilderDataset"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BuilderController_values: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["BuilderValues"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    BuilderController_query: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderQueryRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["ReportQueryResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ViewsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["SavedViewList"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ViewsController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedViewCreate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["SavedView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ViewsController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["SavedView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ViewsController_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["SavedViewDeleted"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ViewsController_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedViewUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["SavedView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ViewsController_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedViewRun"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["SavedViewResult"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ViewsController_copy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedViewCopy"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    /** @description Stored answer of an earlier request with the same Idempotency-Key; nothing was done now */
+                    "Idempotent-Replayed"?: "true";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["SavedViewCopied"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

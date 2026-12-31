@@ -18,6 +18,7 @@ import type { SeedFormula, SeedMeasure } from './kpiSeedTypes';
 import { installFiguresMock } from './figuresMock';
 import { installCalendarMock } from './calendar/calendarMock';
 import { installReportsMock } from './reports/reportsMock';
+import { installDashboardsMock } from './dashboards/dashboardsMock';
 
 type Formula = SeedFormula;
 type Direction = 'UP' | 'DOWN' | 'NONE';
@@ -364,6 +365,7 @@ export function installInsightsMock(server: MockServer, auth: InsightsMockAuth, 
   installFiguresMock(server, auth);
   installCalendarMock(server, auth);
   installReportsMock(server, auth);
+  installDashboardsMock(server, auth);
   server
     .on('GET', '/admin/kpi-definitions', (req) => {
       const c = need(req, READ);

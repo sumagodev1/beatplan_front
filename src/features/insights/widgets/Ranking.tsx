@@ -5,7 +5,7 @@
  * `visit_adherence_pct` for every role (§3.2). People the list leaves out (`hiddenPeople`, §8.2a) are said below it; a
  * GPS value that leaves people out says so beside the value.
  */
-import { useAsync } from '@/auth/hooks';
+import { Outdated, useAnswer } from '../useAnswer';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Callout, Panel } from '@/components/ui';
@@ -31,7 +31,8 @@ export interface RankingProps {
 
 export function Ranking({ code, subject, period, filters, length, title, fetchBreakdown = insightsApi.breakdown, testId }: RankingProps) {
   const key = JSON.stringify([code, subject, period, filters ?? null, length]);
-  const res = useAsync(
+  // another question: the old ranking is dimmed and inert at once (useAnswer, Outdated)
+  const res = useAnswer(
     () =>
       fetchBreakdown({
         codes: [code],
@@ -42,7 +43,7 @@ export function Ranking({ code, subject, period, filters, length, title, fetchBr
         sort: { by: 'VALUE', code, dir: 'DESC' },
         pageSize: length,
       }),
-    [key],
+    key,
   );
   const a = res.data;
   const kpi = a?.columns[0]?.label;
@@ -55,15 +56,15 @@ export function Ranking({ code, subject, period, filters, length, title, fetchBr
       <Panel title={title} description={kpi ? t('insights.ranking.by', { kpi }) : undefined} bodyClassName="p-3">
         <InsightAnswer
           card
-          loading={res.loading}
+          loading={res.loading && !a}
           error={noTeam ? null : res.error}
-          empty={noTeam || (!!a && a.rows.length === 0)}
+          empty={noTeam || (!res.stale && !!a && a.rows.length === 0)}
           onRetry={res.reload}
           emptyTitle={t(noTeam ? 'insights.breakdown.noTeam' : 'insights.emptyPeriod')}
           skeleton={<div className="h-40 animate-pulse rounded-lg bg-surface-2" />}
         >
           {a && (
-            <>
+            <Outdated stale={res.stale}>
               <InsightNotes answer={a} className="mb-2" />
               <ol className="divide-y divide-line">
                 {a.rows.map((r, i) => {
@@ -94,7 +95,7 @@ export function Ranking({ code, subject, period, filters, length, title, fetchBr
                   <Callout tone="info">{t('insights.hiddenPeople')}</Callout>
                 </div>
               )}
-            </>
+            </Outdated>
           )}
         </InsightAnswer>
       </Panel>

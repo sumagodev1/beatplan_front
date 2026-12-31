@@ -32,7 +32,6 @@ const LEVEL: Record<KpiLevel, { tone: 'green' | 'amber' | 'red'; icon: ReactNode
   LOW: { tone: 'red', icon: <CircleAlert size={12} aria-hidden />, key: 'insights.level.LOW' },
 };
 
-
 export interface KpiTileProps {
   /** The figure; undefined while it is being calculated (with `loading`). */
   value?: KpiValue;
@@ -82,7 +81,10 @@ export function KpiTile({ value: kv, omitted, loading, currency, className }: Kp
           {missing ? reasonText(kv) : formatFull(kv.value, kv.unit, currency)}
         </span>
         {change?.text && (
-          <span data-testid="kpi-tile-change" className={cn('inline-flex items-center text-xs font-medium', change.tone === 'good' ? 'text-emerald-700' : change.tone === 'bad' ? 'text-red-700' : 'text-ink-2')}>
+          <span
+            data-testid="kpi-tile-change"
+            className={cn('inline-flex items-center text-xs font-medium', change.tone === 'good' ? 'text-emerald-700' : change.tone === 'bad' ? 'text-red-700' : 'text-ink-2')}
+          >
             {change.arrow === 'up' ? <ArrowUpRight size={13} aria-hidden /> : change.arrow === 'down' ? <ArrowDownRight size={13} aria-hidden /> : null}
             {change.text}
           </span>
@@ -102,7 +104,12 @@ export function KpiTile({ value: kv, omitted, loading, currency, className }: Kp
       ) : (
         <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-ink-2">
           {base && <span data-testid="kpi-tile-base">{base}</span>}
-          {change?.previous && <span data-testid="kpi-tile-previous">{change.previous}</span>}
+          {/* no figure before: the server's reason in words instead of "Before: —" (B5 previousReason) */}
+          {kv.previous === null && kv.previousReason && kv.previousReason !== 'WEB_ONLY' ? (
+            <span data-testid="kpi-tile-no-previous">{t('insights.noPrevious', { why: reasonText({ reason: kv.previousReason }) })}</span>
+          ) : (
+            change?.previous && <span data-testid="kpi-tile-previous">{change.previous}</span>
+          )}
         </div>
       )}
       {kv.hiddenPeople && (

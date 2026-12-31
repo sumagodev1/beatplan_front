@@ -596,6 +596,8 @@ const visitRowShape = {
   participantCount: n,
   planItemId: opt(s),
   carryForwardCount: n,
+  /** P11-K75 (B5): the visit was moved to another day — listed, not counted; an older server omits it. */
+  moved: z.boolean().nullish().transform((v) => v ?? false),
   exceptionId: opt(s),
   version: n,
 };
@@ -612,6 +614,8 @@ export const visitSummarySchema = z
     missed: n,
     pending: n,
     unplanned: n,
+    /** P11-K75 (B5): rejected unplanned visits, in no other count; null from an older server. */
+    rejected: opt(n),
     productive: n,
     outOfRadius: n,
     evidenceMissing: n,

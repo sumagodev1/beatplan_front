@@ -39,6 +39,8 @@ export interface KpiValue {
   definitionVersion: number;
   definitionChanged?: { from: IsoDate; version: number };
   previous?: Dec | null;
+  /** Why `previous` is null; WEB_ONLY concerns the phone only. */
+  previousReason?: string;
   previousPeriod?: { from: IsoDate; to: IsoDate };
   changePct?: Dec | null;
   changePoints?: Dec | null;

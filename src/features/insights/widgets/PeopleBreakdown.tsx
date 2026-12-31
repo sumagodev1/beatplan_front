@@ -13,7 +13,7 @@
  */
 import { useEffect, useState } from 'react';
 import { ApiError } from '@/api';
-import { useAsync } from '@/auth/hooks';
+import { Outdated, useAnswer } from '../useAnswer';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Badge, Callout } from '@/components/ui';
@@ -68,7 +68,8 @@ export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE'
   // a new question starts on page 1
   const [paged, setPaged] = useState({ key, page: 1 });
   const page = paged.key === key ? paged.page : 1;
-  const res = useAsync(
+  // another question or page: the old rows are dimmed and inert at once (useAnswer, Outdated); the pager stays usable
+  const res = useAnswer(
     () =>
       fetchBreakdown({
         codes: [...codes],
@@ -80,18 +81,17 @@ export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE'
         ...(search ? { q: search } : {}),
         page,
         pageSize: PAGE_SIZE,
-      }).then((answer) => ({ key, answer })),
-    [key, page],
+      }),
+    JSON.stringify([key, page]),
   );
-  // another page of the same question: the rows and the pager stay while it loads (the focus stays on the pager)
-  const turning = res.loading && res.data?.key === key;
-  const a = res.data?.key === key && (!res.loading || turning) ? res.data.answer : undefined;
+  const a = res.data;
   // a page that became empty meanwhile (fewer rows now): go back to the last page that has rows
-  const emptyPage = !!a && a.rows.length === 0 && a.pagination.page > 1;
-  const goTo = a ? Math.max(1, Math.min(Math.ceil(a.pagination.total / a.pagination.pageSize), a.pagination.page - 1)) : 1;
+  const cur = res.current;
+  const emptyPage = !!cur && cur.rows.length === 0 && cur.pagination.page > 1;
+  const goTo = cur ? Math.max(1, Math.min(Math.ceil(cur.pagination.total / cur.pagination.pageSize), cur.pagination.page - 1)) : 1;
   useEffect(() => {
-    if (emptyPage && !res.loading) setPaged({ key, page: goTo });
-  }, [emptyPage, res.loading, goTo, key]);
+    if (emptyPage) setPaged({ key, page: goTo });
+  }, [emptyPage, goTo, key]);
   const rowName = (k: KpiBreakdown['rows'][number]['key']) => (k.kind === 'DAY' ? fmt.date(k.date) : k.name);
   const listed = by !== 'DAY';
   const listSentence = !!a?.hiddenPeople && a.totals.some((v) => !v.hiddenPeople);
@@ -101,62 +101,69 @@ export function PeopleBreakdown({ codes, subject, period, filters, by = 'PEOPLE'
       <h2 className="mb-2 text-sm font-semibold text-ink">{title}</h2>
       <InsightAnswer
         card
-        loading={(res.loading && !turning) || emptyPage}
+        loading={(res.loading && !a) || emptyPage}
         error={noTeam ? null : res.error}
-        empty={noTeam || (!!a && a.rows.length === 0)}
+        empty={noTeam || (!res.stale && !!a && a.rows.length === 0)}
         onRetry={res.reload}
         emptyTitle={t(noTeam ? 'insights.breakdown.noTeam' : search ? 'insights.breakdown.noMatch' : 'insights.emptyPeriod')}
         skeleton={<div className="h-40 animate-pulse rounded-xl bg-surface-2" />}
       >
         {a && (
           <>
-            <InsightNotes answer={a} className="mb-2" />
-            {/* a wide table scrolls; the region takes the keyboard focus so it can be scrolled without a mouse */}
-            <div className="overflow-x-auto rounded-xl border border-line focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none" role="region" aria-label={title} tabIndex={0}>
-              <table className="w-full text-sm">
-                <thead className="bg-surface-2 text-xs text-ink-2">
-                  <tr>
-                    <th scope="col" className="px-3 py-2 text-left font-medium">
-                      {t(by === 'DAY' ? 'insights.breakdown.day' : by === 'CHILD_NODES' ? 'insights.breakdown.node' : 'insights.breakdown.person')}
-                    </th>
-                    {a.columns.map((c) => (
-                      <th key={c.code} scope="col" className="px-3 py-2 text-right font-medium">
-                        {c.label}
+            <Outdated stale={res.stale}>
+              <InsightNotes answer={a} className="mb-2" />
+              {/* a wide table scrolls; the region takes the keyboard focus so it can be scrolled without a mouse */}
+              <div className="overflow-x-auto rounded-xl border border-line focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:outline-none" role="region" aria-label={title} tabIndex={0}>
+                <table className="w-full text-sm">
+                  <thead className="bg-surface-2 text-xs text-ink-2">
+                    <tr>
+                      <th scope="col" className="px-3 py-2 text-left font-medium">
+                        {t(by === 'DAY' ? 'insights.breakdown.day' : by === 'CHILD_NODES' ? 'insights.breakdown.node' : 'insights.breakdown.person')}
                       </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {a.rows.map((r, i) => (
-                    <tr key={r.key.kind === 'DAY' ? r.key.date : r.key.id} className={cn('border-t border-line', r.key.kind !== 'DAY' && r.key.inactive && 'text-ink-2')} data-testid={`${testId}-row`}>
-                      <th scope="row" className="px-3 py-2 text-left font-normal">
-                        {rowName(r.key)}
-                        {r.key.kind !== 'DAY' && r.key.inactive && (
-                          <span className="ml-2" data-testid={`${testId}-inactive`}>
-                            <Badge tone="neutral">{t(r.key.kind === 'NODE' ? 'insights.breakdown.removedNode' : 'insights.breakdown.inactivePerson')}</Badge>
-                          </span>
-                        )}
-                      </th>
-                      {r.values.map((v) => (
-                        <Cell key={v.code} v={v} currency={a.currency} testId={`${testId}-cell-${i}-${v.code}`} />
+                      {a.columns.map((c) => (
+                        <th key={c.code} scope="col" className="px-3 py-2 text-right font-medium">
+                          {c.label}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-                <tfoot className="border-t-2 border-line font-medium">
-                  <tr data-testid={`${testId}-total`}>
-                    <th scope="row" className="px-3 py-2 text-left">
-                      {t('insights.breakdown.total')}
-                    </th>
-                    {a.totals.map((v) => (
-                      <Cell key={v.code} v={v} currency={a.currency} testId={`${testId}-total-${v.code}`} />
+                  </thead>
+                  <tbody>
+                    {a.rows.map((r, i) => (
+                      <tr
+                        key={r.key.kind === 'DAY' ? r.key.date : r.key.id}
+                        className={cn('border-t border-line', r.key.kind !== 'DAY' && r.key.inactive && 'text-ink-2')}
+                        data-testid={`${testId}-row`}
+                      >
+                        <th scope="row" className="px-3 py-2 text-left font-normal">
+                          {rowName(r.key)}
+                          {r.key.kind !== 'DAY' && r.key.inactive && (
+                            <span className="ml-2" data-testid={`${testId}-inactive`}>
+                              <Badge tone="neutral">{t(r.key.kind === 'NODE' ? 'insights.breakdown.removedNode' : 'insights.breakdown.inactivePerson')}</Badge>
+                            </span>
+                          )}
+                        </th>
+                        {r.values.map((v) => (
+                          <Cell key={v.code} v={v} currency={a.currency} testId={`${testId}-cell-${i}-${v.code}`} />
+                        ))}
+                      </tr>
                     ))}
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+                  </tbody>
+                  <tfoot className="border-t-2 border-line font-medium">
+                    <tr data-testid={`${testId}-total`}>
+                      <th scope="row" className="px-3 py-2 text-left">
+                        {t('insights.breakdown.total')}
+                      </th>
+                      {a.totals.map((v) => (
+                        <Cell key={v.code} v={v} currency={a.currency} testId={`${testId}-total-${v.code}`} />
+                      ))}
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </Outdated>
+            {/* the pager stays usable while the next page loads (the focus stays on it); its count is dimmed */}
             <Pager
-              className="px-0"
+              className={cn('px-0', res.stale && 'opacity-60')}
               page={a.pagination.page}
               pageSize={a.pagination.pageSize}
               total={a.pagination.total}

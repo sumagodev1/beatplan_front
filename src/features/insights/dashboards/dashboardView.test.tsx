@@ -79,7 +79,7 @@ describe('view', () => {
     expect(await screen.findByText('7')).toBeTruthy();
     expect(api.layout).toHaveBeenCalledWith('ORG_ADMIN');
     expect([...document.querySelectorAll('[data-widget]')].map((x) => x.getAttribute('data-widget'))).toEqual(['tasks_open', 'approvals_waiting']);
-    expect(within(screen.getByTestId('count-overdue')).getByText('1')).toBeTruthy();
+    expect(within(within(screen.getByTestId('card-a')).getByTestId('count-overdue')).getByText('1')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Open: Card a/ }).getAttribute('href')).toBe('/org/tasks');
   });
   it('one failed card leaves the others alone', async () => {

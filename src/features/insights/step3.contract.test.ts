@@ -137,7 +137,7 @@ describe.skipIf(!available)('step 3 against the server’s document', () => {
           const code = (await reportsApiFor(client).list()).reports[0]!.code;
           await api.request({ source: { report: code }, format: 'CSV', period: { preset: 'THIS_WEEK' } } as never, 'op-4');
           await api.request({ source: { view: v.id }, format: 'CSV' }, 'op-5');
-          const made = await api.request({ source: { query: QUERY }, format: 'CSV' }, 'op-6');
+          const made = await api.request({ source: { query: { ...QUERY } }, format: 'CSV' }, 'op-6');
           const id = made.job.id;
           await api.get(id);
           await api.list();

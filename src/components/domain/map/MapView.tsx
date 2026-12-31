@@ -1,6 +1,6 @@
 /**
- * The map of every web screen. It picks who draws it: Google Maps when `VITE_GOOGLE_MAPS_KEY` is set and Google accepted
- * the key, else the simulated map. Without a key nothing is asked from Google. When Google does not answer or refuses
+ * The map of every web screen. It picks who draws it: Google Maps when there is a key (lib/googleMaps.ts) and Google accepted
+ * it, else the simulated map. Without a key nothing is asked from Google. When Google does not answer or refuses
  * the key, the simulated map takes over and says so.
  */
 import { cn } from '@/lib/utils';

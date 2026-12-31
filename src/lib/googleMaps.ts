@@ -2,8 +2,8 @@
  * Google Maps JavaScript API: loads the script once and tells the screens whether it can be used.
  *
  * The browser key comes from the server (the Super Admin's default or the organization's own key, GET /admin/maps/config,
- * see features/maps/session.ts). With a server only its answer counts: no key there = the simulated map.
- * `VITE_GOOGLE_MAPS_KEY` is for running without a server (sample data). Every visitor can read a browser key, so it must
+ * see features/maps/session.ts). When the server has none, `VITE_GOOGLE_MAPS_KEY` of this build is used, as it is without
+ * a server (sample data). Neither = the simulated map. Every visitor can read a browser key, so it must
  * be restricted in the Google Cloud console (this website's address, and only the "Maps JavaScript API").
  *
  * off      no key: the screens draw the simulated map

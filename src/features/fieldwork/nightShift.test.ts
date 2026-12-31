@@ -1,12 +1,18 @@
 /** P11-B182 / P11-M130: on which date the times of an attendance correction lie. */
 import { describe, expect, it } from 'vitest';
 import { orgLocalToInstant } from '@/lib/time';
-import { correctionDates } from './nightShift';
+import { correctionDates, shiftOfDay } from './nightShift';
 
 const date = '2026-12-30';
 const next = '2026-12-31';
 const night = { start: '22:00', end: '06:00' };
 const day = { start: '09:30', end: '18:30' };
+it('the shift of a day: its own, else the usual one; none on a weekly off or holiday', () => {
+  const usual = { expectedStart: '22:00', expectedEnd: '06:00' };
+  expect(shiftOfDay({ ...usual, shift: null, nonWorking: null })).toEqual(night);
+  expect(shiftOfDay({ ...usual, shift: null, nonWorking: { kind: 'WEEKLY_OFF' } })).toBeNull();
+  expect(shiftOfDay({ ...usual, shift: { start: '09:30', end: '18:30' }, nonWorking: null })).toEqual(day);
+});
 describe('correctionDates', () => {
   it('a night shift: in the evening, out the next morning', () => expect(correctionDates({ date, shift: night, inAt: '22:00', outAt: '06:00' })).toEqual({ in: date, out: next }));
   it('a check-in after midnight of a night shift lies on the next day, and so does its check-out', () =>

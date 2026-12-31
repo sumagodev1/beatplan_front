@@ -18,6 +18,11 @@ export interface NightInput {
   outAt: string;
 }
 
+/** The shift that began on one of my days; none on a weekly off or a holiday. */
+export function shiftOfDay(d: { shift: { start: string; end: string } | null; expectedStart: string; expectedEnd: string; nonWorking: unknown }): { start: string; end: string } | null {
+  return d.shift ? { start: d.shift.start, end: d.shift.end } : d.nonWorking ? null : { start: d.expectedStart, end: d.expectedEnd };
+}
+
 /** The dates the entered times lie on: the chosen date or the one after it. */
 export function correctionDates({ date, shift, ownCheckInAt, inAt, outAt }: NightInput): { in: string; out: string } {
   const start = orgHHmm(shift?.start);

@@ -40,7 +40,7 @@ import { labelOf } from '@/features/studio/hooks';
 import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
-import { correctionDates } from './nightShift';
+import { correctionDates, shiftOfDay } from './nightShift';
 import { attendanceApi, filesApi, type CorrectionCreate } from './api';
 import { useFileViewer } from './FileViewer';
 import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type ExportJob, type MyAttendanceDay, type RegisterDay } from './schemas';
@@ -991,6 +991,7 @@ export function CorrectionRequestDialog({
   fixedDate,
   shift,
   ownCheckInAt,
+  days,
 }: {
   onClose: () => void;
   onDone: (row: CorrectionRow) => void;
@@ -1002,6 +1003,8 @@ export function CorrectionRequestDialog({
   shift?: { start: string | null; end: string | null };
   /** The check-in the day already has: a missing check-out follows it (a night shift ends on the next day). */
   ownCheckInAt?: string | null;
+  /** My days on screen: where the date is chosen here, its shift and check-in are looked up in them. */
+  days?: readonly MyAttendanceDay[];
 }) {
   const reasons = useMaster('attendance_correction_reason');
   const workTypes = useMaster('work_type');
@@ -1024,7 +1027,8 @@ export function CorrectionRequestDialog({
   const remarkNeeded = reasons.metaOf(reasonCode)?.remarkRequired === true;
   const ready = Boolean(reasonCode && date && (!needIn || HHMM.test(inAt)) && (!needOut || HHMM.test(outAt)) && (!needWork || workTypeCode) && (!remarkNeeded || remark.trim()));
   // P11-B182: a night shift belongs to the day it began; its times after midnight lie on the next day
-  const on = correctionDates({ date, shift, ownCheckInAt, inAt: needIn ? inAt : '', outAt: needOut ? outAt : '' });
+  const day = fixedDate ? undefined : days?.find((d) => d.date === date);
+  const on = correctionDates({ date, shift: day ? shiftOfDay(day) : shift, ownCheckInAt: day ? day.checkInAt : ownCheckInAt, inAt: needIn ? inAt : '', outAt: needOut ? outAt : '' });
   const nextDay = (d: string) => (date && d !== date ? t('p11.att.nextDay', { date: fmt.date(d) }) : undefined);
   const run = async () => {
     setBusy(true);
@@ -1254,8 +1258,9 @@ export function MyAttendancePage() {
       {asking && (
         <CorrectionRequestDialog
           fixedDate={asking === 'new' ? undefined : asking.date}
-          shift={asking === 'new' ? undefined : { start: asking.shift?.start ?? asking.expectedStart, end: asking.shift?.end ?? asking.expectedEnd }}
+          shift={asking === 'new' ? undefined : (shiftOfDay(asking) ?? undefined)}
           ownCheckInAt={asking === 'new' ? undefined : asking.checkInAt}
+          days={res.data?.days}
           onClose={() => setAsking(null)}
           onDone={done}
         />

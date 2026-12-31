@@ -92,10 +92,35 @@ describe('cells of places and of people with a target', () => {
 });
 
 describe('whose figures the last line shows', () => {
-  it('nothing chosen: the total of the rows, and no sentence about a place', async () => {
+  it('nothing chosen: the total of the rows, never of a place, and what is not in it', async () => {
     show(() => answer());
     expect(await lastRow()).toContain('Total of 2 rows');
     expect(screen.queryByTestId('report-totals-of')).toBeNull();
+    expect(screen.getByTestId('report-totals-rows').textContent).toBe('The last line adds up all lines of this report. Work of people who belong directly to your own unit, and to none of these lines, is not in it.');
+  });
+
+  it('rows of people: no sentence about units; a total that changed after the week was closed says so, as a row does', async () => {
+    const columns = [
+      { key: 'person', label: 'Employee', type: 'PERSON', sortable: true, total: false },
+      { key: 'completed_visits', label: 'Completed', type: 'NUMBER', sortable: true, total: true },
+    ];
+    show(
+      () =>
+        answer({
+          code: 'RPT-14',
+          subject: 'USER',
+          columns,
+          rows: [{ key: 'u', cells: { person: { id: 'u', code: 'E-1', name: 'Asha', node: null }, completed_visits: '4' } }],
+          totals: { cells: { completed_visits: '4' }, changedSinceClosure: true },
+          pagination: { page: 1, pageSize: 25, total: 1 },
+        }),
+      { def: definition({ code: 'RPT-14', subject: 'USER', columns, defaultColumns: columns.map((x) => x.key), defaultSort: { key: 'person', dir: 'ASC' }, filters: [] }) },
+    );
+    const line = await lastRow();
+    expect(line).toContain('Total of 1 row');
+    expect(line).toContain('Changed after the week was closed');
+    expect(screen.getAllByText('Changed after the week was closed')).toHaveLength(1);
+    expect(screen.queryByTestId('report-totals-rows')).toBeNull();
   });
 
   it('a chosen place: its name on the line, and a sentence that it is not the sum', async () => {
@@ -105,6 +130,7 @@ describe('whose figures the last line shows', () => {
     expect(line).toContain('19');
     expect(line).not.toContain('2 rows');
     expect(screen.getByTestId('report-totals-of').textContent).toContain('figures of West itself');
+    expect(screen.queryByTestId('report-totals-rows')).toBeNull();
   });
 
   it('says whose they are also when the column of the place is not shown', async () => {
@@ -124,6 +150,7 @@ describe('whose figures the last line shows', () => {
   it('places of a level: the line is of everything the person may see, not of the rows', async () => {
     show(() => answer({ tilesIgnore: ['level'] }), { search: '?f.level=zone' });
     expect(await lastRow()).toContain('Total of everything you may see');
+    expect(screen.queryByTestId('report-totals-rows')).toBeNull();
     expect(screen.getByTestId('report-tiles-ignore').textContent).toBe('These figures do not use the filter Level.');
   });
 

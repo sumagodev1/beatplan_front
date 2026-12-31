@@ -5,7 +5,12 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, createHttpClient, createMockServer } from '@/api';
+import { seedPlatform } from '@/data/seed/platform';
+import { authzOf, installRbacMock, mockRequirePermission } from '@/features/rbac/mock';
+import { usePlatform } from '@/store/platform';
+import { getWs } from '@/store/workspaces';
 import { orgAdminApi } from './api';
+import { installPlatformMock } from './mock';
 import { tenantEntitlementsSchema, type TenantEntitlements } from './schemas';
 import { loadOrgEntitlements, moduleEnabled, useOrgEntitlements } from './orgEntitlements';
 
@@ -60,6 +65,18 @@ describe('org entitlements fail safe', () => {
     expect(useOrgEntitlements.getState().error).toBeNull();
   });
 
+  it('a person who may not read the subscription is no failure: nothing is closed, nothing is reported', async () => {
+    const spy = vi.spyOn(orgAdminApi, 'entitlements').mockRejectedValue(new ApiError({ code: 'FORBIDDEN', status: 403, message: 'No access', details: { permission: 'org.profile.view' }, retryable: false }));
+    await loadOrgEntitlements('ten_e');
+    const s = useOrgEntitlements.getState();
+    expect([s.tenantKey, s.modules, s.data, s.error]).toEqual(['ten_e', null, null, null]);
+    expect(moduleEnabled(s.modules, 'visits')).toBe(true);
+    // any other refusal still closes the module pages
+    spy.mockRejectedValue(new ApiError({ code: 'INTERNAL_ERROR', status: 500, message: 'x', retryable: false }));
+    await loadOrgEntitlements('ten_f');
+    expect(moduleEnabled(useOrgEntitlements.getState().modules, 'visits')).toBe(false);
+  });
+
   it('the last good answer of another organization is never reused', async () => {
     const spy = vi.spyOn(orgAdminApi, 'entitlements').mockResolvedValue(GOOD);
     await loadOrgEntitlements('ten_c');
@@ -68,6 +85,24 @@ describe('org entitlements fail safe', () => {
     const s = useOrgEntitlements.getState();
     expect([s.tenantKey, s.data]).toEqual(['ten_d', null]);
     expect(moduleEnabled(s.modules, 'visits')).toBe(false);
+  });
+});
+
+describe('the mock answers GET /admin/entitlements like the server', () => {
+  it('403 FORBIDDEN org.profile.view for a person without it, the plan for the Org Admin', async () => {
+    usePlatform.setState(seedPlatform('SAMPLE'));
+    const server = createMockServer();
+    const caller = { tenantId: 'ten_nova', userId: '' };
+    const auth = { tenantCaller: () => ({ ...caller, viaToken: false }) };
+    installRbacMock(server, auth, { persist: false });
+    installPlatformMock(server, { platformCaller: () => null, adminTenant: () => caller.tenantId, requirePermission: (req, key) => mockRequirePermission(auth, req, key) }, { persist: false });
+    const client = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, maxRetries: 0, defaultHeaders: { 'X-App-Platform': 'web' } });
+    const read = () => client.get('/admin/entitlements', { schema: tenantEntitlementsSchema });
+    const people = getWs('ten_nova').employees;
+    caller.userId = people.find((e) => e.roleIds.includes('role_org_admin'))!.id;
+    expect((await read()).data.modules.length).toBeGreaterThan(0);
+    caller.userId = people.find((e) => !authzOf('ten_nova', e.id).permissions.includes('org.profile.view'))!.id;
+    await expect(read()).rejects.toMatchObject({ code: 'FORBIDDEN', details: { permission: 'org.profile.view' } });
   });
 });
 

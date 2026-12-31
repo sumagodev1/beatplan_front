@@ -422,6 +422,8 @@ function RunAnswer({
   const whose = a ? totalsOf(a.totals.cells) : null;
   // the totals follow the caller's own area when the rows are nodes of a chosen level (§13.B6c)
   const ownArea = !whose && a?.subject === 'NODE' && s.values.level !== undefined;
+  // nothing chosen and rows of teams or areas: the line adds the rows; who belongs to none of them is not in it (§13.B6c)
+  const addsRows = !whose && !ownArea && !!a?.rows.length && Object.keys(a.totals.cells).length > 0 && a.subject === 'NODE';
   const columns: Column<Row>[] = (a?.columns ?? shownColumns).map((c, i) => ({
     key: c.key,
     header: c.label,
@@ -575,6 +577,11 @@ function RunAnswer({
               {whose && !pastEnd && (
                 <p className="border-t border-line px-4 py-2 text-xs text-ink-2" data-testid="report-totals-of">
                   {t(a.rows.length ? 'insights.reports.totalOfHint' : 'insights.reports.totalOfOnly', { name: whose.name })}
+                </p>
+              )}
+              {addsRows && !pastEnd && (
+                <p className="border-t border-line px-4 py-2 text-xs text-ink-2" data-testid="report-totals-rows">
+                  {t('insights.reports.totalRowsHint')}
                 </p>
               )}
               <HiddenPeople a={a} def={def} s={s} />

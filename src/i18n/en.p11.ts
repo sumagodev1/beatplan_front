@@ -849,6 +849,7 @@ export const enP11 = {
   'insights.reports.totalOf': 'Total of {name}',
   'insights.reports.totalOfHint': 'The last line shows the figures of {name} itself. They can differ from the sum of the lines above.',
   'insights.reports.totalOfOnly': 'There is nothing to list below {name}. The line shows its own figures.',
+  'insights.reports.totalRowsHint': 'The last line adds up all lines of this report. Work of people who belong directly to your own unit, and to none of these lines, is not in it.',
   'insights.reports.totalOwnArea': 'Total of everything you may see',
   'insights.reports.subject.NODE': 'Team or area',
   'insights.reports.subject.USER': '{Employee}',

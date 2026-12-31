@@ -394,7 +394,7 @@ function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: {
         <ReadList values={Array.isArray(value) ? (value as string[]) : []} opts={opts} />
       ) : (
         <div data-testid={`field-${path}`}>
-          <MultiSelect options={opts.map((o) => ({ value: o.value, label: o.label }))} value={Array.isArray(value) ? (value as string[]) : []} onChange={(v) => { onChange(v); blur(); }} />
+          <MultiSelect aria-label={label} options={opts.map((o) => ({ value: o.value, label: o.label }))} value={Array.isArray(value) ? (value as string[]) : []} onChange={(v) => { onChange(v); blur(); }} />
         </div>
       );
       break;
@@ -414,7 +414,7 @@ function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: {
           <ReadList values={Array.isArray(value) ? (value as string[]) : []} opts={opts} />
         ) : (
           <div data-testid={`field-${path}`}>
-            <MultiSelect options={opts.map((o) => ({ value: o.value, label: o.label }))} value={Array.isArray(value) ? (value as string[]) : []} onChange={(v) => { onChange(v); blur(); }} />
+            <MultiSelect aria-label={label} options={opts.map((o) => ({ value: o.value, label: o.label }))} value={Array.isArray(value) ? (value as string[]) : []} onChange={(v) => { onChange(v); blur(); }} />
           </div>
         );
       else control = <Select {...common} value={typeof value === 'string' ? value : ''} placeholder={optsState === 'loading' ? t('common.loading') : '—'} options={opts.map((o) => ({ value: o.value, label: o.label }))} onChange={(v) => onChange(v || undefined)} />;

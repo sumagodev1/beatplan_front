@@ -5,6 +5,7 @@ import { matchRule } from '@/lib/approvals';
 import { subordinateIds } from '@/lib/hierarchy';
 import { addDays, fmtShortDate, todayISO } from '@/lib/time';
 import { useScope, useTerm, useWorkspace } from '@/hooks';
+import { t as text } from '@/i18n';
 import { Button, Callout, Checkbox, Dialog, Field, Input, MultiSelect, Segmented, Select, Textarea } from '@/components/ui';
 import { createTasks } from './actions';
 import { TASK_PRIORITIES } from './helpers';
@@ -171,7 +172,7 @@ export function TaskCreateDialog({ onClose, assignable, teams, defaultAssigneeId
                   ))}
                 </div>
               )}
-              <MultiSelect value={teamIds} onChange={setTeamIds} placeholder="Choose team members…" options={assignable.map((e) => ({ value: e.id, label: e.fullName }))} maxChips={6} />
+              <MultiSelect aria-label={text('ops.task.members')} value={teamIds} onChange={setTeamIds} placeholder="Choose team members…" options={assignable.map((e) => ({ value: e.id, label: e.fullName }))} maxChips={6} />
               <p className="text-[11px] text-ink-3">{teamIds.length} selected · each person gets an individual task with the same group id.</p>
             </div>
           )}

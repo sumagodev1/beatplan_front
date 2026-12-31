@@ -120,7 +120,7 @@ function ValueEditor({ dataset, field, x, onChange, name, api }: { dataset: stri
     return <Lookup dataset={dataset} field={field} multiple={kind === 'LIST'} value={x.value} onChange={set} name={name} api={api} />;
   if (kind === 'LIST') {
     const list = Array.isArray(x.value) ? x.value : [];
-    if (input === 'CODED') return <MultiSelect options={(field.values ?? []).map((v) => ({ value: v.code, label: v.label }))} value={list.map(String)} onChange={(v) => set(v.length ? v : undefined)} placeholder={t('insights.builder.choose')} />;
+    if (input === 'CODED') return <MultiSelect aria-label={name} options={(field.values ?? []).map((v) => ({ value: v.code, label: v.label }))} value={list.map(String)} onChange={(v) => set(v.length ? v : undefined)} placeholder={t('insights.builder.choose')} />;
     return <ListText value={list} onChange={(v) => set(v.length ? v : undefined)} name={name} />;
   }
   return <OneValue field={field} value={Array.isArray(x.value) ? undefined : x.value} onChange={set} name={name} />;

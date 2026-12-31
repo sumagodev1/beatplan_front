@@ -71,8 +71,8 @@ describe.skipIf(!available)('the builder’s schemas match the server', () => {
     expect(mine.filter((k) => !Object.keys(s(name).properties ?? {}).includes(k))).toEqual([]);
   });
 
-  // beatplan_back fe1d5d7 (P11-B201); a server before it has neither the route nor the shape
-  it.skipIf(!schemas.SavedViewShareRoles)('SavedViewShareRoles: the roles for sharing, with id and name', () => {
+  // P11-B201
+  it('SavedViewShareRoles: the roles for sharing, with id and name', () => {
     expect(s('SavedViewShareRoles').required).toEqual(keysOf(shareRolesSchema));
     expect(of(prop(s('SavedViewShareRoles'), 'roles').items).required).toEqual(['id', 'name']);
   });

@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Plus, Settings } from 'lucide-react';
 import { Button, IconButton } from './Button';
 import { DataTable, type Column } from './DataTable';
-import { Field, Input } from './Form';
+import { Field, Input, MultiSelect } from './Form';
 import { Dialog, Drawer } from './Overlay';
 
 describe('Button', () => {
@@ -199,5 +199,25 @@ describe('accessibility: keyboard rows, field descriptions, modal focus', () => 
     expect(screen.queryByRole('dialog', { name: 'Confirm' })).toBeNull();
     expect(closeDrawer).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Device' })).toHaveFocus();
+  });
+});
+
+describe('MultiSelect', () => {
+  const options = [{ value: 'a', label: 'North' }];
+  it.each([
+    ['its own aria-label first', 'Regions', 'Areas', 'Regions'],
+    ['else the label of its field', undefined, 'Areas', 'Areas'],
+    ['else its placeholder', undefined, undefined, 'Choose'],
+  ])('the open list is named: %s', async (_n, own, field, name) => {
+    render(
+      <Field label={field}>
+        <MultiSelect aria-label={own} options={options} value={[]} onChange={() => {}} placeholder="Choose" />
+      </Field>,
+    );
+    const button = document.querySelector('[aria-haspopup=listbox]')!;
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(within(screen.getByRole('listbox', { name })).getAllByRole('option')).toHaveLength(1);
   });
 });

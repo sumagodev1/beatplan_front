@@ -65,6 +65,7 @@ export const enP11 = {
   'err.CONFLICT.OVERLAPPING_LEAVE.AFTERNOON': 'You already have leave for the afternoon of {date}. Ask for the morning, or change the other request.',
   // beatplan_back P11-K13: 503 INTERNAL_ERROR with details.reason SERVER_BUSY and Retry-After
   'auth.err.SERVER_BUSY.title': 'The server is busy',
+  'ops.task.members': 'Team members',
   'auth.err.SERVER_BUSY': 'The server is busy, try again in a moment.',
   'auth.err.SERVER_BUSY.password': 'The server is busy, try again in a moment. Enter your password again to sign in.',
   'auth.err.SERVER_BUSY.otp': 'The server is busy, try again in a moment. Enter the code again to sign in.',

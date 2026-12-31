@@ -240,12 +240,13 @@ export function SearchInput({ value, onChange, placeholder = 'Search…', classN
 }
 
 /** Multi-select with chips and a filterable dropdown. */
-export function MultiSelect({ options, value, onChange, placeholder = 'Select…', className, maxChips = 4 }: { options: SelectOption[]; value: string[]; onChange: (v: string[]) => void; placeholder?: string; className?: string; maxChips?: number }) {
+export function MultiSelect({ options, value, onChange, placeholder = 'Select…', className, maxChips = 4, 'aria-label': ariaLabel }: { options: SelectOption[]; value: string[]; onChange: (v: string[]) => void; placeholder?: string; className?: string; maxChips?: number; /** Names the open list where no Field with a text label is around it. */ 'aria-label'?: string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   const id = useId();
-  const listName = useContext(FieldContext)?.label ?? placeholder;
+  const fieldLabel = useContext(FieldContext)?.label;
+  const listName = ariaLabel ?? fieldLabel ?? placeholder;
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => {

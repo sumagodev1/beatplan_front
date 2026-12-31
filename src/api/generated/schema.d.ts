@@ -7822,6 +7822,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/views/share-roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Roles a view may be shared with: active roles of the organization, id and name (report.view.share; P11-B201) */
+        get: operations["ViewsController_shareRoles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/views/{id}": {
         parameters: {
             query?: never;
@@ -18259,6 +18276,8 @@ export interface components {
             pendingApprovalRequestId: string | null;
             available: components["schemas"]["AvailableTransition"][];
             history: components["schemas"]["TransitionLogEntry"][];
+            /** @enum {boolean} */
+            positionsHidden?: true;
         };
         TransitionResult: {
             /** @enum {string} */
@@ -20178,6 +20197,10 @@ export interface components {
                 to: string;
             } | null;
             chart: {
+                series: {
+                    key: string;
+                    label: string;
+                }[];
                 points: {
                     x: components["schemas"]["BuilderCell"];
                     y: (string | null)[];
@@ -20258,6 +20281,12 @@ export interface components {
         };
         SavedViewList: {
             views: components["schemas"]["SavedView"][];
+        };
+        SavedViewShareRoles: {
+            roles: {
+                id: string;
+                name: string;
+            }[];
         };
         SavedViewCopied: {
             view: components["schemas"]["SavedView"];
@@ -42000,6 +42029,39 @@ export interface operations {
                         /** @enum {boolean} */
                         success: true;
                         data: components["schemas"]["SavedView"];
+                        meta: components["schemas"]["ResponseMeta"];
+                    };
+                };
+            };
+            /** @description Standard error envelope */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ViewsController_shareRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {boolean} */
+                        success: true;
+                        data: components["schemas"]["SavedViewShareRoles"];
                         meta: components["schemas"]["ResponseMeta"];
                     };
                 };

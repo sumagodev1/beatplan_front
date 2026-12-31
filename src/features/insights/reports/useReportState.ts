@@ -56,6 +56,14 @@ export function periodLength(p: Period, today: string, weekStart: number): numbe
   return d ? daysBetween(d.from, d.to) + 1 : null;
 }
 
+/** What decides which rows a report has, without the settings of the table that is shown. */
+const rowsOf = (p: URLSearchParams) =>
+  [...p]
+    .filter(([k]) => !['cols', 'sort', 'q', 'page', 'group', 'view'].includes(k) && !k.startsWith('up.'))
+    .map((x) => x.join('='))
+    .sort()
+    .join('&');
+
 export function useReportState(def: ReportDefinition) {
   const [search, setSearch] = useSearchParams();
   const searchRef = useRef(search);
@@ -106,6 +114,8 @@ export function useReportState(def: ReportDefinition) {
       const start = new URLSearchParams(searchRef.current);
       const next = change(start) ?? start;
       if (!opts.keepPage) next.delete('page');
+      // other rows than before (period, filter, page size): the page of the groups kept for "Back to groups" is another one now
+      if (rowsOf(next) !== rowsOf(searchRef.current)) next.delete('up.page');
       // the same address again (a double click on Next before the page was drawn) adds nothing to the history
       if (next.toString() === new URLSearchParams(searchRef.current).toString()) return;
       searchRef.current = next;

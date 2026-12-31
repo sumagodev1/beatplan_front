@@ -64,6 +64,20 @@ it('opened from its row: the file names the row; back to the groups with their c
   expect(Object.fromEntries(new URLSearchParams(router.state.location.search))).toEqual({ cols: 'label', sort: 'label:ASC', q: 'ord', page: '2' });
 });
 
+it('period or filter changed inside: the groups are others now, so back to their first page, with the same columns and search', async () => {
+  const { router } = show('?group=g1&up.cols=label&up.q=ord&up.page=2');
+  await screen.findByText('Asha');
+  fireEvent.change(screen.getByLabelText(t('insights.reports.searchRows')), { target: { value: 'ash' } });
+  await vi.waitFor(() => expect(router.state.location.search).toContain('q=ash'));
+  expect(router.state.location.search).toContain('up.page=2');
+  fireEvent.change(screen.getByLabelText(t('insights.period.label')), { target: { value: 'LAST_MONTH' } });
+  await vi.waitFor(() => expect(router.state.location.search).toContain('LAST_MONTH'));
+  await screen.findByText('Asha');
+  fireEvent.click(screen.getByRole('button', { name: t('insights.reports.backToGroups') }));
+  await screen.findByText('Order taken');
+  expect(Object.fromEntries(new URLSearchParams(router.state.location.search))).toEqual({ period: 'LAST_MONTH', cols: 'label', q: 'ord' });
+});
+
 it('opened from an address, where only the key is known: the file still says that it has the rows of one row', async () => {
   show('?group=g1&sort=dist:DESC');
   await screen.findByText('Asha');

@@ -416,10 +416,14 @@ export const targetAchievementSchema = z
     reason: z.string().optional().catch(undefined),
     /** P11-B98 (B4b): why `planned` is null — NO_BASE: part of a month and no planned KPI of its own. Any reason is kept. */
     plannedReason: z.string().optional().catch(undefined),
+    /** §2.8b (B4b): the actual leaves out people the caller can't see here (GPS measures). */
+    hiddenPeople: z.literal(true).optional().catch(undefined),
+    /** §2.7 (B4b): a closed period without a closed value of this node: the actual is today's. */
+    closedValueAvailable: z.literal(false).optional().catch(undefined),
   })
   .loose();
 export type TargetAchievement = z.infer<typeof targetAchievementSchema>;
-export type Kpi = Pick<TargetAchievement, 'target' | 'planned' | 'actual' | 'gap' | 'achievementPct' | 'plannedReason' | 'reason'>;
+export type Kpi = Pick<TargetAchievement, 'target' | 'planned' | 'actual' | 'gap' | 'achievementPct' | 'plannedReason' | 'reason' | 'hiddenPeople' | 'closedValueAvailable'>;
 const targetRowShape = {
   id: s,
   periodId: s,
@@ -717,6 +721,8 @@ export const issueState = (i: Pick<IssueRow, 'status' | 'statusLabels' | 'status
 const figuresShape = {
   employees: n,
   planned: n,
+  /** B4b (§13.B4b): planned visits whose day is over — the base of adherence in a running week; an older server omits it. */
+  plannedToDate: opt(n),
   completed: n,
   missed: n,
   pending: n,

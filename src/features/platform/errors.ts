@@ -352,6 +352,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'EXPORT_SCOPE_CHANGED':
       return { code: e.code, title: title(e.code), message: t(key(`err.${e.code}`)) };
     case 'RATE_LIMITED':
+      // P11-K81: a calm sentence; the card, calendar or map that was refused offers Try again (its neighbours stay)
+      if (d.reason === 'TOO_MANY_RUNNING') return { code: e.code, tone: 'warning', title: title(e.code), message: t(d.scope === 'SERVER' ? 'err.RATE_LIMITED.TOO_MANY_RUNNING.SERVER' : 'err.RATE_LIMITED.TOO_MANY_RUNNING') };
       if (d.reason === 'TOO_MANY_WAITING') return { code: e.code, tone: 'warning', title: title(e.code), message: t('err.RATE_LIMITED.TOO_MANY_WAITING', { max: label(d.max) }) };
       {
         const v = authErrorView(e);

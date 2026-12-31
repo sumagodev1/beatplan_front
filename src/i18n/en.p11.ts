@@ -6,6 +6,10 @@ export const enP11 = {
   // §13.B0 attendance totals: `leaveDays` with `halfDayLeaveNotWorked` as a hint
   'p11.att.inclHalfDays': 'incl. {n} half days',
   'p11.att.inclHalfDays.one': 'incl. {n} half day',
+  // B4b (P11-B94): absence in days and the half of a half-day leave on a day row
+  'p11.att.halfCountsHalf': 'a half day counts ½',
+  'p11.att.leavePart.MORNING': 'leave in the morning',
+  'p11.att.leavePart.AFTERNOON': 'leave in the afternoon',
   // A leave request's half days as the server reads them (P11-W4)
   'p11.leave.dayPart': 'Part of the day',
   'p11.leave.morningOnly': 'Morning only',
@@ -581,6 +585,8 @@ export const enP11 = {
   'err.EXPORT_SCOPE_CHANGED.title': 'Your access has changed',
   'err.EXPORT_SCOPE_CHANGED': 'What you may see has changed, so this file was removed. Create it again.',
   'err.RATE_LIMITED.title': 'Please wait',
+  'err.RATE_LIMITED.TOO_MANY_RUNNING': 'You have several figures being calculated at the same time. Try again in a moment.',
+  'err.RATE_LIMITED.TOO_MANY_RUNNING.SERVER': 'Many figures are being calculated right now. Try again in a moment.',
   'err.RATE_LIMITED.TOO_MANY_WAITING': '{max} of your exports are already waiting. Start this one when one of them is finished.',
   'err.QUOTA_EXCEEDED.export_rows_per_month':
     'This month’s export rows are used up: {used} of {limit} used, this export needs {requested}. Narrow the filters or ask your administrator about the plan.',
@@ -652,6 +658,9 @@ export const enP11 = {
     'In {month}: {planned} {visits} where the approved monthly commitment allows {max}. This change did not add to that month; {n} of them was given by others: {names}.',
   'p11.target.plannedReason.NO_BASE': 'Planned is set for whole months, not for shorter periods.',
   'p11.target.plannedReason.other': 'Not known for this period.',
+  'p11.close.plannedToDate': '{n} due so far',
+  'p11.close.plannedToDate.one': '{n} due so far',
+  'p11.target.liveOnly': 'The period is closed, but no closed figure was kept here; this is today’s figure.',
   'p11.target.notOpen': 'You can’t see the figures of this target',
   'p11.planWarn.EXCEEDS_PARENT': 'In {month}: {planned} {visits} where the approved monthly commitment allows {max}. This change did not add to that month; {n} of them were given by others: {names}.',
   'p11.planWarn.EXCEEDS_PARENT.none': 'In {month}: {planned} {visits} where the approved monthly commitment allows {max}. This change did not add to that month.',

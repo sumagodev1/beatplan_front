@@ -16,6 +16,8 @@ export const enP11 = {
   'p11.vis.rejected.one': 'and {n} rejected, not counted',
   // P11-K82: figures about targets on a dashboard card
   'err.field.NOT_ALLOWED.NO_TARGET_TYPE': 'Targets are not set up yet: add an active type of target to the master lists first.',
+  // A photo that holds the place it was taken, which this person may not see and which can't be taken out
+  'err.CONFLICT.POSITION_NOT_REMOVABLE': 'This photo holds the exact place where it was taken. Only people who may see locations can open it.',
   // Closing a week: somebody else is at it, or the answer was lost
   'err.CONFLICT.IN_PROGRESS': 'Somebody is closing this week right now. Look again in a moment.',
   'p11.close.unclear': 'No answer came in time. The week may be closed already; the page loads it again. If it still shows as open, you can close it again safely: it is never closed twice.',

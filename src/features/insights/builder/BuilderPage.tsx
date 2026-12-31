@@ -88,6 +88,7 @@ export default function BuilderPage({ api = builderApi, exportsPath = '/org/repo
             // another view or other data starts afresh; a newer version of the same view only when asked for
             key={`${saved?.id ?? ''}:${round}:${ready.key}`}
             onNewer={() => setRound(round + 1)}
+            onStale={view.reload}
             datasets={list.data ?? []}
             d={ready}
             saved={saved ?? null}
@@ -119,7 +120,7 @@ function DataPicker({ datasets, value, onChange }: { datasets: readonly { key: s
   );
 }
 
-function Builder({ datasets, d, saved, onNewer, onDataset, api, exportsPath }: { datasets: readonly { key: string; label: string; kind: string }[]; d: BuilderDataset; saved: SavedView | null; onNewer: () => void; onDataset: (k: string) => void; api: BuilderApi; exportsPath: string }) {
+function Builder({ datasets, d, saved, onNewer, onStale, onDataset, api, exportsPath }: { datasets: readonly { key: string; label: string; kind: string }[]; d: BuilderDataset; saved: SavedView | null; onNewer: () => void; onStale: () => void; onDataset: (k: string) => void; api: BuilderApi; exportsPath: string }) {
   const perms = usePerms();
   const navigate = useNavigate();
   const today = orgDayOf();
@@ -189,17 +190,19 @@ function Builder({ datasets, d, saved, onNewer, onDataset, api, exportsPath }: {
                 dirty={dirty}
                 defaultName={d.label}
                 api={api}
-                onView={(v) => {
+                onStale={onStale}
+                onView={(v, savedQuery) => {
                   if (v.id === view?.id) {
-                    // the same view, saved: what is on screen is now its question (a rename or share leaves it as it was)
-                    if (v.version !== view.version && v.name === view.name && v.visibility === view.visibility && v.roleIds.join() === view.roleIds.join()) setBase(q);
+                    // the question that was saved is now the view's; a rename or share leaves my unsaved work as it is
+                    if (savedQuery) setBase(savedQuery as ReportQuery);
                     // the answer to a change does not say what is withheld from me: that was read with the view
                     setView({ ...v, withheld: view.withheld });
                     return;
                   }
                   setLeaveTo(`/org/reports/builder?view=${encodeURIComponent(v.id)}`);
                 }}
-                onDeleted={() => setLeaveTo('/org/reports?tab=mine')}
+                // the view is gone, my unsaved work is not: it stays here as a question without a view
+                onDeleted={() => (dirty ? setView(null) : setLeaveTo(`/org/reports?tab=${view && !view.mine ? 'shared' : 'mine'}`))}
               />
             </div>
           </div>

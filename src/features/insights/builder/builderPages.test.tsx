@@ -283,7 +283,8 @@ describe('somebody else’s shared view with fields closed to me (P11-B197)', ()
     const e = await error(api.updateView(id, { version: v.version, query: v.query as never }));
     expect([e.status, e.details]).toMatchObject([403, { reason: 'WITHHELD_PARTS' }]);
     const named = await api.updateView(id, { version: v.version, name: 'Phones' });
-    expect([named.name, named.withheld]).toEqual(['Phones', false]);
+    // as on the server: only reading a view gives its question
+    expect([named.name, named.withheld, named.query]).toEqual(['Phones', false, null]);
     expect((await api.copyView(id, 'copy-withheld', 'My copy')).dropped).toEqual(['Phone']);
   });
 

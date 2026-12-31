@@ -281,12 +281,13 @@ function SavedReportView({ def, s, ready, backTo, api }: { def: ReportDefinition
         dirty={Boolean(view) && of(view!.query) !== of(query)}
         defaultName={def.title}
         api={api}
-        onView={(v) => {
-          // the answer to a change does not say what is withheld from me: that was read with the view
-          if (v.id === id) setKept({ ...v, withheld: view?.withheld ?? v.withheld });
+        onStale={got.reload}
+        onView={(v, savedQuery) => {
+          // the answer to a change has neither the question nor what is withheld from me: these were read with the view
+          if (v.id === id) setKept({ ...v, query: savedQuery ?? view?.query, withheld: view?.withheld ?? v.withheld });
           else open(v);
         }}
-        onDeleted={() => void navigate(`${backTo}?tab=mine`)}
+        onDeleted={() => void navigate(`${backTo}?tab=${view && !view.mine ? 'shared' : 'mine'}`)}
       />
     </div>
   );

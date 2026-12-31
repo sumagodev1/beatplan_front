@@ -39,7 +39,8 @@ export interface SavedViewPageProps {
 export function SavedViewPage({ id, base, builder, exportsPath, api = builderApi }: SavedViewPageProps) {
   const view = useAsyncFor(id, () => api.view(id));
   const [changed, setChanged] = useState<SavedView | null>(null);
-  const v = changed?.id === id ? { ...changed, query: view.data?.query, withheld: view.data?.withheld ?? false } : view.data;
+  // my own change is shown at once; what is read later and newer than that counts again
+  const v = changed?.id === id && !(view.data && view.data.version > changed.version) ? { ...changed, query: view.data?.query, withheld: view.data?.withheld ?? false } : view.data;
   const back = { label: t('insights.reports.title'), to: base };
   if (view.error instanceof ApiError && view.error.code === 'NOT_FOUND')
     return (
@@ -60,12 +61,12 @@ export function SavedViewPage({ id, base, builder, exportsPath, api = builderApi
   if (v?.source === 'STANDARD' && v.report && !v.withheld) return <Navigate replace to={`${base}/view/${encodeURIComponent(v.report)}?${searchOfStandardView(v.query, v.id)}`} />;
   return (
     <InsightAnswer loading={view.loading && !v} error={v ? null : view.error} onRetry={view.reload} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
-      {v && <Shown key={v.id} v={v} base={base} builder={builder} exportsPath={exportsPath} api={api} back={back} onView={setChanged} />}
+      {v && <Shown key={v.id} v={v} base={base} builder={builder} exportsPath={exportsPath} api={api} back={back} onView={setChanged} onStale={view.reload} />}
     </InsightAnswer>
   );
 }
 
-function Shown({ v, base, builder, exportsPath, api, back, onView }: { v: SavedView; base: string; builder: boolean; exportsPath: string; api: BuilderApi; back: { label: string; to: string }; onView: (v: SavedView) => void }) {
+function Shown({ v, base, builder, exportsPath, api, back, onView, onStale }: { v: SavedView; base: string; builder: boolean; exportsPath: string; api: BuilderApi; back: { label: string; to: string }; onView: (v: SavedView) => void; onStale: () => void }) {
   const perms = usePerms();
   const navigate = useNavigate();
   const [at, setAt] = useState<{ page: number; pageSize: 25 | 50 | 100 }>({ page: 1, pageSize: 50 });
@@ -95,6 +96,7 @@ function Shown({ v, base, builder, exportsPath, api, back, onView }: { v: SavedV
             <ViewActions
               view={v}
               api={api}
+              onStale={onStale}
               onView={(x) => {
                 if (x.id === v.id) onView(x);
                 else void navigate(`${base}/saved/${encodeURIComponent(x.id)}`);

@@ -10,7 +10,7 @@ import { t } from '@/i18n';
 import { SaveViewDialog } from './ViewDialogs';
 
 const ROLES = [{ id: 'r1', name: 'Manager' }, { id: 'r2', name: 'Team Leader' }];
-const VIEW = { id: 'v1', name: 'Sales', visibility: 'SHARED', roleIds: ['r1', 'old'], version: 1 };
+const VIEW = { id: 'v1', name: 'Sales', mine: true, visibility: 'SHARED', roleIds: ['r1', 'old'], version: 1 };
 afterEach(() => void vi.restoreAllMocks());
 
 function show(mode: 'NEW' | 'SHARE', shareRoles: () => Promise<typeof ROLES>, view?: Partial<typeof VIEW>) {
@@ -80,4 +80,25 @@ it('the list failed: said with Retry, and everybody can still be chosen', async 
   fireEvent.click(screen.getByRole('radio', { name: t('insights.views.everybody') }));
   save();
   await waitFor(() => expect(onSave).toHaveBeenCalledWith({ name: 'Mine', share: { visibility: 'SHARED', roleIds: [] } }));
+});
+
+it('the list failed for a view with roles: they stay as they are, also when saved', async () => {
+  const { onSave } = show(
+    'SHARE',
+    async () => {
+      throw new ApiError({ code: 'INTERNAL_ERROR', message: 'x', status: 500 });
+    },
+    {},
+  );
+  expect(await screen.findByTestId('view-roles-stay')).toHaveTextContent(t('insights.views.rolesStay'));
+  expect(screen.queryByRole('button', { name: t('insights.builder.choose') })).toBeNull();
+  save();
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ name: 'Sales', share: { visibility: 'SHARED', roleIds: ['r1', 'old'] } }));
+});
+
+it('my own shared view to only me: not asked', async () => {
+  const { onSave } = show('SHARE', async () => ROLES, {});
+  fireEvent.click(screen.getByRole('radio', { name: t('insights.views.onlyMe') }));
+  save();
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ name: 'Sales', share: { visibility: 'PRIVATE', roleIds: [] } }));
 });

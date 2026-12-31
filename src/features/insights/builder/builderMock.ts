@@ -531,7 +531,8 @@ const maySave = (c: Caller, v: MView) => {
   return v.ownerId === c.userId || (v.visibility === 'SHARED' && sharesAll(c));
 };
 /** `asked`: the answer to reading a view; an answer to a change says nothing of what is withheld (always false). */
-function viewOf(c: Caller, v: MView, full: boolean, asked = true) {
+/** `read`: the view itself was read (GET :id). In a list, and in the answer to a change, a new view or a copy, the server sends no question and says nothing of withheld parts. */
+function viewOf(c: Caller, v: MView, read: boolean) {
   const mine = v.ownerId === c.userId;
   const p = permsOf(c);
   const r = readable(c, v);
@@ -540,8 +541,8 @@ function viewOf(c: Caller, v: MView, full: boolean, asked = true) {
     name: v.name,
     source: v.source,
     report: v.report,
-    query: full ? r.query : null,
-    withheld: asked && r.withheld.length > 0,
+    query: read ? r.query : null,
+    withheld: read && r.withheld.length > 0,
     owner: { id: v.ownerId, name: v.ownerId ? (person(c.tenantId, v.ownerId)?.name ?? '—') : 'System' },
     mine,
     visibility: v.visibility,
@@ -655,7 +656,7 @@ export function installBuilderMock(server: MockServer, auth: { tenantCaller(req:
       };
       views.push(v);
       save();
-      return viewOf(c, v, true);
+      return viewOf(c, v, false);
     })
     .on('PATCH', '/reports/views/:id', (req) => {
       const c = caller(req, BUILD);
@@ -670,7 +671,7 @@ export function installBuilderMock(server: MockServer, auth: { tenantCaller(req:
       if (b.query) checkQuestion(c, { source: v.source, report: v.report, query: b.query });
       Object.assign(v, { name, ...(b.query ? { query: b.query } : {}), ...(b.share ? { visibility: b.share.visibility, roleIds: b.share.roleIds } : {}), version: v.version + 1, updatedAt: new Date().toISOString() });
       save();
-      return viewOf(c, v, true, false);
+      return viewOf(c, v, false);
     })
     .on('DELETE', '/reports/views/:id', (req) => {
       const c = caller(req, BUILD);
@@ -696,7 +697,7 @@ export function installBuilderMock(server: MockServer, auth: { tenantCaller(req:
       const made: MView = { ...v, closed: undefined, id: uuid(), ownerId: c.userId, name, query, visibility: 'PRIVATE', roleIds: [], version: 1, updatedAt: new Date().toISOString() };
       views.push(made);
       save();
-      return { view: viewOf(c, made, true), dropped: r.withheld };
+      return { view: viewOf(c, made, false), dropped: r.withheld };
     })
     .on('POST', '/reports/views/:id/run', (req) => {
       const c = caller(req);

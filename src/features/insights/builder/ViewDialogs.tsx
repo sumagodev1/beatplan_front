@@ -21,15 +21,15 @@ import { BUILDER_LIMITS, type SavedView, type ShareRole, type ViewShare } from '
 export const isDuplicateName = (e: unknown) => e instanceof ApiError && e.code === 'DUPLICATE';
 
 type Loaded<T> = Pick<ReturnType<typeof useAsync<T>>, 'data' | 'error' | 'loading' | 'reload'>;
-/** `gone`: how many roles of the view are not offered any more. `byRole`: chosen roles are meant, also while none is chosen yet (without a role a shared view is everybody's). */
-function ShareFields({ value, byRole, roles, gone, onChange }: { value: ViewShare; byRole: boolean; roles: Loaded<ShareRole[]>; gone: number; onChange: (v: ViewShare, byRole: boolean) => void }) {
+/** `owner`: the name of the owner when it is somebody else's view: "only me" is then only them. `gone`: how many roles of the view are not offered any more. `byRole`: chosen roles are meant, also while none is chosen yet (without a role a shared view is everybody's). */
+function ShareFields({ owner, value, byRole, roles, gone, onChange }: { owner?: string; value: ViewShare; byRole: boolean; roles: Loaded<ShareRole[]>; gone: number; onChange: (v: ViewShare, byRole: boolean) => void }) {
   const shared = value.visibility === 'SHARED';
   const options = (roles.data ?? []).map((r) => ({ value: r.id, label: r.name }));
   return (
     <fieldset className="space-y-2">
       <legend className="mb-1 text-sm font-medium text-ink">{t('insights.views.who')}</legend>
       <div className="flex flex-col gap-2" data-testid="view-share">
-        <Radio name="view-visibility" checked={!shared} onChange={() => onChange({ visibility: 'PRIVATE', roleIds: [] }, false)} label={t('insights.views.onlyMe')} />
+        <Radio name="view-visibility" checked={!shared} onChange={() => onChange({ visibility: 'PRIVATE', roleIds: [] }, false)} label={owner === undefined ? t('insights.views.onlyMe') : t('insights.views.onlyOwner', { name: owner })} />
         <Radio
           name="view-visibility"
           checked={shared && !byRole}
@@ -48,7 +48,12 @@ function ShareFields({ value, byRole, roles, gone, onChange }: { value: ViewShar
           {t('insights.views.noRoles')}
         </p>
       )}
-      {shared && byRole && roles.data?.length !== 0 && (
+      {shared && byRole && roles.error && !roles.data && value.roleIds.length > 0 ? (
+        <p className="text-xs text-ink-2" data-testid="view-roles-stay">
+          {t('insights.views.rolesStay')}
+        </p>
+      ) : null}
+      {shared && byRole && roles.data?.length !== 0 && !(roles.error && !roles.data) && (
         <Field label={t('insights.views.roles')} path="share.roleIds" hint={gone ? tn('insights.views.rolesGone', gone) : undefined}>
           <MultiSelect options={options} value={value.roleIds} onChange={(roleIds) => onChange({ visibility: 'SHARED', roleIds }, true)} placeholder={roles.loading ? t('common.loading') : t('insights.builder.choose')} />
         </Field>
@@ -84,6 +89,10 @@ export function SaveViewDialog({ onClose, mode, view, canShare, defaultName = ''
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [tried, setTried] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const owner = view && !view.mine ? view.owner?.name : undefined;
+  // taking somebody else's shared view away from everybody but them is asked first
+  const takesAway = owner !== undefined && mode === 'SHARE' && view!.visibility === 'SHARED' && share.visibility === 'PRIVATE';
   const withName = mode !== 'SHARE';
   const withShare = mode === 'SHARE' || (mode === 'NEW' && canShare);
   const nameError = withName && tried && !name.trim() ? t('err.field.REQUIRED') : isDuplicateName(error) ? t('insights.views.duplicate') : null;
@@ -96,6 +105,10 @@ export function SaveViewDialog({ onClose, mode, view, canShare, defaultName = ''
   const save = async () => {
     setTried(true);
     if ((withName && !name.trim()) || rolesMissing) return;
+    if (takesAway && !asking) {
+      setAsking(true);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -118,8 +131,14 @@ export function SaveViewDialog({ onClose, mode, view, canShare, defaultName = ''
           <Button variant="ghost" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" loading={busy} onClick={() => void save()} data-testid="view-save">
-            {t('st.save')}
+          {asking && (
+            <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)} autoFocus data-testid="view-private-back">
+              {t('common.back')}
+            </Button>
+          )}
+          {/* the second click of a double click on Save is no answer to the question */}
+          <Button variant={asking ? 'danger' : 'primary'} loading={busy} onClick={(e) => (asking && e.detail > 1 ? undefined : void save())} data-testid={asking ? 'view-private-confirm' : 'view-save'}>
+            {asking ? t('insights.views.takeAway') : t('st.save')}
           </Button>
         </>
       }
@@ -137,8 +156,14 @@ export function SaveViewDialog({ onClose, mode, view, canShare, defaultName = ''
               <Input value={name} maxLength={BUILDER_LIMITS.name} onChange={(e) => setName(e.target.value)} data-testid="view-name" />
             </Field>
           )}
-          {withShare && (
+          {asking && (
+            <Callout tone="warning">
+              <span data-testid="view-private-ask">{t('insights.views.takeAwayAsk', { name: owner ?? '' })}</span>
+            </Callout>
+          )}
+          {withShare && !asking && (
             <ShareFields
+              owner={owner}
               value={share}
               byRole={byRole}
               roles={roles}

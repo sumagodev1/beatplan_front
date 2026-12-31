@@ -20,8 +20,8 @@ const DATA = { key: 'customer', label: 'Customer', kind: 'STANDARD', module: nul
 const QUERY = { dataset: 'customer', columns: [{ field: 'name' }], filters: [], groupBy: [], aggregates: [], rollups: [], sort: [] };
 const VIEW = { id: 'v1', name: 'Sales list', source: 'BUILDER', report: null, query: QUERY, withheld: true, owner: { id: 'o', name: 'Asha' }, mine: false, visibility: 'SHARED', roleIds: [], system: false, canEdit: true, canShare: true, version: 3, updatedAt: '2026-12-31T06:00:00.000Z' };
 
-// the answer to a change says nothing of what is left out
-const updateView = vi.fn(async (_id: string, b: Record<string, unknown>) => ({ ...VIEW, ...b, withheld: false, version: 4 }));
+// the answer to a change has no question and says nothing of what is left out, as beatplan_back answers it
+const updateView = vi.fn(async (_id: string, b: Record<string, unknown>) => ({ ...VIEW, ...b, query: null, withheld: false, version: 4 }));
 function open(over: Partial<Record<keyof BuilderApi, unknown>>) {
   const api = {
     datasets: vi.fn(async () => [DATA]),
@@ -110,6 +110,54 @@ describe('unsaved work', () => {
     fireEvent.click(screen.getByTestId('builder-load-newer'));
     expect(screen.queryByTestId('builder-newer')).toBeNull();
     expect(screen.queryByTestId('view-save-changes')).toBeNull();
+  });
+});
+
+describe('what was saved, and what was not', () => {
+  const mine = { ...VIEW, withheld: false };
+  const inMenu = async (name: string) => {
+    fireEvent.click(screen.getByTestId('view-menu'));
+    fireEvent.click(await screen.findByRole('menuitem', { name }));
+  };
+  it.each(['insights.views.rename', 'insights.views.share'] as const)('%s saved without a change: my unsaved column is still to be saved', async (key) => {
+    updateView.mockClear();
+    open({ view: vi.fn(async () => mine) });
+    await addCity();
+    await inMenu(t(key));
+    fireEvent.click(screen.getByTestId('view-save'));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(updateView.mock.calls[0]![1]).not.toHaveProperty('query');
+    fireEvent.click(screen.getByTestId('view-save-changes'));
+    await vi.waitFor(() => expect(screen.queryByTestId('view-save-changes')).toBeNull());
+    expect(updateView.mock.calls[1]![1]).toMatchObject({ version: 4, query: { columns: [{ field: 'name' }, { field: 'city' }] } });
+  });
+
+  it('refused (409): the newer version is offered; a dialog that was open keeps its old version, so it is refused too', async () => {
+    let version = 3;
+    const sent: number[] = [];
+    const refuse = vi.fn(async (_id: string, b: { version: number }) => {
+      sent.push(b.version);
+      throw new ApiError({ code: 'CONFLICT', message: 'x', status: 409, details: { reason: 'VERSION_MISMATCH', version } as never });
+    });
+    open({ view: vi.fn(async () => ({ ...mine, version })), updateView: refuse });
+    await addCity();
+    await inMenu(t('insights.views.rename'));
+    version = 4;
+    fireEvent.click(screen.getByTestId('view-save'));
+    expect(await screen.findByTestId('builder-newer')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('view-save'));
+    await vi.waitFor(() => expect(sent).toEqual([3, 3]));
+    expect(screen.getByTestId('view-save-changes')).toBeInTheDocument();
+  });
+
+  it('deleted with unsaved work on screen: the work stays, to be saved as a new view', async () => {
+    open({ view: vi.fn(async () => mine), deleteView: vi.fn(async () => ({ id: 'v1', deleted: true })) });
+    await addCity();
+    await inMenu(t('st.delete'));
+    fireEvent.click(screen.getByTestId('view-delete-confirm'));
+    await vi.waitFor(() => expect(screen.queryByTestId('view-menu')).toBeNull());
+    expect(screen.queryByTestId('view-save-changes')).toBeNull();
+    expect(screen.getByTestId('view-save-new')).toBeInTheDocument();
   });
 });
 

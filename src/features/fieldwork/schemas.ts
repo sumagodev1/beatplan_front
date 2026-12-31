@@ -8,6 +8,7 @@
  * exactly these shapes.
  */
 import { z } from 'zod';
+import { openCode } from '@/api/codes';
 import { exceptionRowSchema, labelsSchema, planItemOriginSchema, userRefSchema } from '@/features/planning/schemas';
 
 const n = z.number();
@@ -145,8 +146,8 @@ export const deliverySchema = z
     channel: z.enum(CHANNELS),
     provider: opt(s),
     recipientMasked: opt(s),
-    status: z.enum(DELIVERY_STATUSES),
-    suppressedReason: opt(z.enum(SUPPRESSED_REASONS)),
+    status: openCode(DELIVERY_STATUSES),
+    suppressedReason: opt(openCode(SUPPRESSED_REASONS)),
     attempts: n,
     lastError: opt(s),
     nextAttemptAt: opt(s),
@@ -201,7 +202,7 @@ export const NON_WORKING_KINDS = ['HOLIDAY', 'WEEKLY_OFF'] as const;
 export const myAttendanceDaySchema = registerDaySchema
   .omit({ fieldWorkStartedAt: true }) // Phase 10: the register row has it, the own-attendance day does not (§11.4)
   .extend({
-    nonWorking: opt(z.object({ kind: z.enum(NON_WORKING_KINDS), label: opt(s) }).loose()),
+    nonWorking: opt(z.object({ kind: openCode(NON_WORKING_KINDS), label: opt(s) }).loose()),
     shift: opt(z.object({ code: s, start: s, end: s, graceMinutes: n }).loose()),
     expectedStart: s,
     expectedEnd: s,
@@ -216,7 +217,7 @@ export const attendanceTodaySchema = z
   .object({
     date: s,
     counts: z.object({ checkedIn: n, notCheckedIn: n, onBreak: n, checkedOut: n, onLeave: n, offDay: n, late: n, absent: n }).loose(),
-    people: z.array(z.object({ userId: s, userName: s, state: z.enum(PERSON_STATES), checkInAt: opt(s), lateMinutes: opt(n), flags: z.array(s), workTypeCode: opt(s) }).loose()),
+    people: z.array(z.object({ userId: s, userName: s, state: openCode(PERSON_STATES), checkInAt: opt(s), lateMinutes: opt(n), flags: z.array(s), workTypeCode: opt(s) }).loose()),
     total: n,
     page: n,
     pageSize: n,
@@ -422,7 +423,7 @@ export const ledgerEntrySchema = z
     userId: s,
     typeCode: s,
     year: n,
-    kind: z.enum(LEDGER_KINDS),
+    kind: openCode(LEDGER_KINDS),
     amount: n,
     periodKey: opt(s),
     reason: opt(s),
@@ -457,10 +458,10 @@ export const livePositionSchema = z
     lng: opt(n),
     accuracyM: opt(n),
     recordedAt: opt(s),
-    status: z.enum(TRACK_STATUSES),
+    status: openCode(TRACK_STATUSES),
     /** §11.12: why there is no live position (null while LIVE / STALE); fixed engine codes, translated here. */
-    notTrackingReason: opt(z.enum(NOT_TRACKING_REASONS)),
-    attendanceState: z.enum(LIVE_ATTENDANCE_STATES),
+    notTrackingReason: opt(openCode(NOT_TRACKING_REASONS)),
+    attendanceState: openCode(LIVE_ATTENDANCE_STATES),
     batteryPct: opt(n),
     isMock: b,
     currentVisit: opt(z.object({ visitId: s, customerId: s, customerName: s }).loose()),
@@ -480,7 +481,7 @@ export const timelineSchema = z
     points: z.array(z.object({ t: s, lat: n, lng: n, acc: opt(n), mock: b }).loose()),
     stops: z.array(z.object({ from: s, to: s, lat: n, lng: n, durationMin: n, visitId: opt(s), customerName: opt(s) }).loose()),
     visits: z.array(z.object({ visitId: s, customerName: opt(s), checkInAt: opt(s), checkOutAt: opt(s), lat: opt(n), lng: opt(n), distanceFromCustomerM: opt(n), statusCode: opt(s) }).loose()),
-    geofenceEvents: z.array(z.object({ kind: z.enum(FENCE_KINDS), at: s, name: s }).loose()),
+    geofenceEvents: z.array(z.object({ kind: openCode(FENCE_KINDS), at: s, name: s }).loose()),
     distanceKm: n,
     rawCount: n,
     filteredCount: n,
@@ -488,12 +489,12 @@ export const timelineSchema = z
     dropped: z.object({ lowAccuracy: n, mock: n, jump: n }).loose(),
     /** The accuracy limit (m) applied when the day's positions arrived; null = not known or not one limit. */
     accuracyLimitM: n.nullable(),
-    gaps: z.array(z.object({ from: s, to: s, reason: z.enum(GAP_REASONS) }).loose()),
+    gaps: z.array(z.object({ from: s, to: s, reason: openCode(GAP_REASONS) }).loose()),
   })
   .loose();
 export type Timeline = z.infer<typeof timelineSchema>;
-export const distanceRowSchema = z.object({ date: s, distanceKm: n, source: z.enum(['SUMMARY', 'LIVE']) }).loose();
-export const geofenceEventRowSchema = z.object({ id: s, userId: s, userName: opt(s), geofenceId: opt(s), customerId: opt(s), name: s, kind: z.enum(FENCE_KINDS), at: s, lat: n, lng: n }).loose();
+export const distanceRowSchema = z.object({ date: s, distanceKm: n, source: openCode(['SUMMARY', 'LIVE']) }).loose();
+export const geofenceEventRowSchema = z.object({ id: s, userId: s, userName: opt(s), geofenceId: opt(s), customerId: opt(s), name: s, kind: openCode(FENCE_KINDS), at: s, lat: n, lng: n }).loose();
 export const ALERT_KINDS = ['MOCK_LOCATION', 'OFFLINE', 'GPS_OFF', 'OUTSIDE_TERRITORY'] as const;
 /** §11.5 TrackingAlertRow — one episode per user + kind (`open` until it ends). */
 export const trackingAlertSchema = z
@@ -502,7 +503,7 @@ export const trackingAlertSchema = z
     userId: s,
     userName: opt(s),
     employeeCode: opt(s),
-    kind: z.enum(ALERT_KINDS),
+    kind: openCode(ALERT_KINDS),
     startedAt: s,
     endedAt: opt(s),
     open: b,
@@ -520,7 +521,7 @@ export const complianceRowSchema = z
     userId: s,
     userName: s,
     employeeCode: opt(s),
-    consent: z.enum(CONSENT_STATES),
+    consent: openCode(CONSENT_STATES),
     acceptedVersion: opt(s),
     acceptedAt: opt(s),
     permission: opt(s),
@@ -536,7 +537,7 @@ export const complianceRowSchema = z
   })
   .loose();
 export type ComplianceRow = z.infer<typeof complianceRowSchema>;
-export const ACCESS_KINDS = ['LIVE_VIEW', 'TIMELINE_VIEW', 'DISTANCE_VIEW', 'DAY_DETAIL', 'EXPORT', 'VISIT_DETAIL'] as const;
+export const ACCESS_KINDS = ['LIVE_VIEW', 'TIMELINE_VIEW', 'DISTANCE_VIEW', 'DAY_DETAIL', 'EXPORT', 'VISIT_DETAIL', 'FORM_ANSWER'] as const;
 /** §11.5 LocationAccessAuditRow (`subjects` = how many people the read covered). */
 export const accessAuditSchema = z
   .object({
@@ -546,7 +547,7 @@ export const accessAuditSchema = z
     subjectUserId: opt(s),
     subjectName: opt(s),
     subjects: n,
-    kind: z.enum(ACCESS_KINDS),
+    kind: openCode(ACCESS_KINDS),
     rangeFrom: opt(s),
     rangeTo: opt(s),
     ip: opt(s),
@@ -581,7 +582,7 @@ const visitRowShape = {
   status: s,
   statusLabels: reqLabels,
   statusCategory: opt(s),
-  source: z.enum(VISIT_SOURCES),
+  source: openCode(VISIT_SOURCES),
   checkInAt: opt(s),
   checkOutAt: opt(s),
   completedAt: opt(s),
@@ -664,7 +665,7 @@ export const visitDetailSchema = z
     form: opt(z.object({ formKey: s, formVersion: n, submissionId: s, values: anyRecord, schema: z.unknown() }).loose()),
     evidence: z.array(fileMetaSchema),
     participants: z.array(visitParticipantSchema),
-    followUps: z.array(z.object({ kind: z.enum(FOLLOW_UP_KINDS), id: opt(s), date: s, status: opt(s) }).loose()),
+    followUps: z.array(z.object({ kind: openCode(FOLLOW_UP_KINDS), id: opt(s), date: s, status: opt(s) }).loose()),
     planItem: opt(z.object({ id: s, planId: s, source: s, state: s, origin: opt(planItemOriginSchema) }).loose()),
     exception: opt(exceptionRowSchema),
     unplannedApproval: opt(z.object({ status: s, requestId: s }).loose()),
@@ -741,7 +742,7 @@ export const taskCreateResultSchema = z.object({ batchId: s, tasks: z.array(task
 
 /* ---------------- §8 expenses (§11.8) ---------------- */
 export const VIOLATION_CODES = ['OVER_CAP', 'NO_RECEIPT', 'DISTANCE_MISMATCH', 'DUPLICATE_RECEIPT', 'OUTSIDE_CLAIM_PERIOD', 'FUTURE_DATE', 'LATE_SUBMISSION', 'POLICY_MISSING'] as const;
-export const violationSchema = z.object({ code: z.enum(VIOLATION_CODES), policyId: opt(s), params: anyRecord, message: s }).loose();
+export const violationSchema = z.object({ code: openCode(VIOLATION_CODES), policyId: opt(s), params: anyRecord, message: s }).loose();
 export const expenseItemSchema = z
   .object({
     id: s,
@@ -860,12 +861,12 @@ export const teamPersonSchema = z
     managerUserId: opt(s),
     depth: n,
     directReports: n,
-    attendance: opt(z.object({ state: z.enum(LIVE_ATTENDANCE_STATES), checkInAt: opt(s), lateMinutes: opt(n) }).loose()),
-    tracking: opt(z.object({ status: z.enum(TRACK_STATUSES), lastSeenAt: opt(s), batteryPct: opt(n) }).loose()),
+    attendance: opt(z.object({ state: openCode(LIVE_ATTENDANCE_STATES), checkInAt: opt(s), lateMinutes: opt(n) }).loose()),
+    tracking: opt(z.object({ status: openCode(TRACK_STATUSES), lastSeenAt: opt(s), batteryPct: opt(n) }).loose()),
     visits: opt(z.object({ planned: n, done: n, plannedDone: opt(n), unplannedDone: opt(n), missed: n, inProgress: n }).loose()),
     tasks: opt(z.object({ overdue: n }).loose()),
     exceptions: opt(z.object({ open: n }).loose()),
-    flags: z.array(z.enum(TEAM_FLAGS)),
+    flags: z.array(openCode(TEAM_FLAGS)),
   })
   .loose();
 export type TeamPerson = z.infer<typeof teamPersonSchema>;

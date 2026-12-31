@@ -15,7 +15,6 @@ import { DeniedState } from '@/features/rbac/ui';
 import { teamApi } from './api';
 import type { TeamPerson } from './schemas';
 import { TrackBadge } from './Tracking';
-import { TRACK_STATUSES, type TrackStatus } from './schemas';
 import { codeWord, FlagBadges, useData, useFieldFormat, useP9, useP9Paths } from './ui';
 import { visitsDoneText } from './visitsText';
 
@@ -73,7 +72,7 @@ export function TeamLivePage() {
     {
       key: 'trk',
       header: t('p9.team.tracking'),
-      cell: (r) => (r.tracking && (TRACK_STATUSES as readonly string[]).includes(r.tracking.status) ? <TrackBadge status={r.tracking.status as TrackStatus} /> : '—'),
+      cell: (r) => (r.tracking ? <TrackBadge status={r.tracking.status} /> : '—'),
       hideBelow: 'md',
     },
     {

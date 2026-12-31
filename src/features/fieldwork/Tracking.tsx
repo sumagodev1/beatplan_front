@@ -37,6 +37,8 @@ import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { apiConfig } from '@/api';
 import { tenantAuth } from '@/auth';
+import { byCode, placeOf } from '@/api/codes';
+import type { Tone } from '@/types';
 import { useGoogleMapsStatus, useMapSimulated } from '@/lib/googleMaps';
 import { mapsApi } from '@/features/maps/api';
 import { openLiveSocket } from '@/lib/liveSocket';
@@ -54,10 +56,12 @@ export const TRACK_COLOR: Record<TrackStatus, string> = {
   GPS_OFF: 'var(--color-violet-600, #7c3aed)',
   NOT_TRACKING: 'var(--color-slate-400, #94a3b8)',
 };
+/** A person whose status this web does not know is drawn like somebody who is not tracked. */
+const trackColor = (status: string) => byCode(TRACK_COLOR, status, TRACK_COLOR.NOT_TRACKING);
 const TRACK_TONE = { LIVE: 'green', STALE: 'amber', OFFLINE: 'red', GPS_OFF: 'violet', NOT_TRACKING: 'neutral' } as const;
-export function TrackBadge({ status }: { status: TrackStatus }) {
+export function TrackBadge({ status }: { status: string }) {
   return (
-    <Badge tone={TRACK_TONE[status]} dot>
+    <Badge tone={byCode<Tone>(TRACK_TONE, status, 'neutral')} dot>
       {codeWord('track', status)}
     </Badge>
   );
@@ -239,7 +243,7 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
   const clusterMarkers: MapMarker[] = many
     ? clusterOf(placed).map((g) =>
         g.people.length === 1
-          ? { id: g.people[0].userId, pos: g.pos, kind: 'person' as const, color: TRACK_COLOR[g.people[0].status], title: g.people[0].userName, onClick: () => setSelected(g.people[0].userId) }
+          ? { id: g.people[0].userId, pos: g.pos, kind: 'person' as const, color: trackColor(g.people[0].status), title: g.people[0].userName, onClick: () => setSelected(g.people[0].userId) }
           : {
               id: `cluster-${g.key}`,
               pos: g.pos,
@@ -257,7 +261,7 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
         id: r.userId,
         pos: { lat: r.lat, lng: r.lng },
         kind: 'person',
-        color: TRACK_COLOR[r.status],
+        color: trackColor(r.status),
         // Review UI M8: names only on the selected person (labels overlap otherwise); every marker keeps its tooltip.
         label: selected === r.userId ? r.userName : undefined,
         title: `${r.userName} · ${codeWord('track', r.status)}${r.recordedAt ? ` · ${fmt.time(r.recordedAt)}` : ''}`,
@@ -296,7 +300,7 @@ export function LivePanel({ onTimeline }: { onTimeline?: (userId: string) => voi
           )}
         </span>
       ),
-      sortValue: (r) => TRACK_STATUSES.indexOf(r.status),
+      sortValue: (r) => placeOf(TRACK_STATUSES, r.status),
     },
     { key: 'seen', header: t('p9.trk.lastSeen'), cell: (r) => (r.recordedAt ? fmt.dateTime(r.recordedAt) : '—'), sortValue: (r) => r.recordedAt ?? '' },
     { key: 'visit', header: t('p9.trk.nowAt'), cell: (r) => r.currentVisit?.customerName ?? '—', hideBelow: 'lg' },

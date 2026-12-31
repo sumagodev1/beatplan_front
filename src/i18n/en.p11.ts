@@ -489,6 +489,7 @@ export const enP11 = {
   'insights.export.stage.EXPIRED': 'Expired',
   'insights.export.stage.FAILED': 'Failed',
   'insights.export.stage.CANCELLED': 'Cancelled',
+  'insights.export.stage.UNKNOWN': 'State not known',
   'insights.export.busyNote': 'It goes on by itself; you can leave this page.',
   'insights.export.progress.one': '{rows} of {total} row',
   'insights.export.progress': '{rows} of {total} rows',

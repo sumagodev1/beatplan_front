@@ -4,6 +4,7 @@
  * end of this file make tsc fail when these schemas and the generated server types drift apart.
  */
 import { z } from 'zod';
+import { openCode } from '@/api/codes';
 import type { components } from '@/api/generated/schema';
 import type { CustomerQuery } from '@/features/orgcore/api';
 
@@ -18,14 +19,20 @@ const iso = z.string();
 export const exportJobSchema = z
   .object({
     id: z.string(),
-    source: z.object({ list: z.string() }).loose(),
+    /**
+     * What the file is about: a list, a report by its code, a saved view by its id or a query of the builder (P11-B181).
+     * The page shows `title`; a kind of source that comes later does not break the list.
+     */
+    source: z
+      .object({ list: z.string().optional(), report: z.string().optional(), view: z.string().optional(), query: z.object({ dataset: z.string() }).loose().optional() })
+      .loose(),
     filters: z.record(z.string(), z.unknown()),
     /** The filters to show, in the language of the job. */
     info: z.array(z.object({ label: z.string(), value: z.string() }).loose()),
     title: z.string(),
-    format: z.enum(EXPORT_FORMATS),
+    format: openCode(EXPORT_FORMATS),
     locale: z.string(),
-    status: z.enum(EXPORT_STATUSES),
+    status: openCode(EXPORT_STATUSES),
     /** Why a job failed, was cancelled or expired (also SCOPE_CHANGED on a job that runs a second time). */
     reason: z.string().nullable(),
     /**
@@ -38,7 +45,7 @@ export const exportJobSchema = z
     /** All rows of the request; an estimate while `totalEstimated`. */
     totalRows: z.number().int(),
     totalEstimated: z.boolean(),
-    orderApplied: z.enum(['REQUESTED', 'DEFAULT']),
+    orderApplied: openCode(['REQUESTED', 'DEFAULT']),
     sizeBytes: z.number().nullable(),
     fileName: z.string().nullable(),
     /** false: the list or report does not exist any more. */
@@ -59,7 +66,7 @@ export const exportOptionsSchema = z
     /** false: exports (`data_export`) are not in the plan. */
     available: z.boolean(),
     lists: z.array(z.string()),
-    formats: z.array(z.object({ format: z.enum(EXPORT_FORMATS), maxRows: z.number().int() }).loose()),
+    formats: z.array(z.object({ format: openCode(EXPORT_FORMATS), maxRows: z.number().int() }).loose()),
     /** Up to this many rows the screen uses its direct download (EXPORT_MAX_ROWS). */
     syncMaxRows: z.number().int(),
     maxWaiting: z.number().int(),

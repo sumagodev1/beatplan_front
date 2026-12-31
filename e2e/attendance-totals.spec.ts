@@ -22,6 +22,12 @@ interface Row {
   totals: Record<string, number>;
 }
 
+/** The totals of a whole month as the server sends them (the register and My attendance show the month). */
+async function monthTotals(page: Page, month: string, userId: string) {
+  const end = shiftDay(`${shiftDay(`${month}-28`, 7).slice(0, 7)}-01`, -1);
+  return (await api<Row[]>(page, 'GET', `/admin/attendance/register?from=${month}-01&to=${end}&userId=${userId}`))[0].totals;
+}
+
 /** The seeded week and its two people, found from the server's own answer. */
 async function caseWeek(page: Page) {
   const now = await orgToday(page);
@@ -73,7 +79,11 @@ test('register: each day counts once, a two-status day says both, the row adds u
   const leaveText = (await row.getByTestId('p9-reg-leave').textContent()) ?? '';
   const halves = Number(/incl\. (\d+) half/.exec(leaveText)?.[1] ?? 0);
   const leaveCount = Number.parseFloat(leaveText) + halves / 2;
-  expect((await num('worked')) + (await num('absent')) + leaveCount + (await num('off'))).toBe(await num('days'));
+  // B4b: Absent is shown in days too (a half day ½); the sum counts each absent day once.
+  const month = await monthTotals(page, week[1].slice(0, 7), mixed.userId);
+  expect(Number.parseFloat((await row.getByTestId('p9-reg-absent').textContent()) ?? '')).toBe(month.absentDays);
+  await expect(row.getByTestId('p9-reg-absent-half')).toHaveCount(month.absentDays === month.absent ? 0 : 1);
+  expect((await num('worked')) + month.absent + leaveCount + (await num('off'))).toBe(await num('days'));
   await expect(page.getByTestId('p10-att-sum-rule')).toBeVisible();
   await dismissToasts(page);
   expect(await axeScan(page)).toEqual([]);
@@ -127,6 +137,7 @@ test('my attendance: the sum in words adds up and the details explain it', async
   await page.goto('/org');
   await expectScreenReady(page);
   const { week, mixed } = await caseWeek(page);
+  const month = await monthTotals(page, week[1].slice(0, 7), mixed.userId);
   await page.evaluate((id) => (window as unknown as { __bp: Bp }).__bp.actAsUser(id), mixed.userId);
   await page.goto('/me/attendance');
   await expectScreenReady(page);
@@ -137,8 +148,11 @@ test('my attendance: the sum in words adds up and the details explain it', async
   // §13.B0: the leave tile shows days (½ for a half day without work); the sum counts each day once.
   const leaveTile = (await totals.getByTestId('p9-my-att-leave').textContent()) ?? '';
   const l = Number.parseFloat(leaveTile.replace(/^\D+/, '')) + Number(/incl\. (\d+) half/.exec(leaveTile)?.[1] ?? 0) / 2;
-  const [w, a, o] = [await tile('p9-my-att-attended'), await tile('p9-my-att-absent'), await tile('p9-my-att-off')];
-  await expect(totals.getByTestId('p9-my-att-sum')).toContainText(`= ${w + a + l + o} days with a status`);
+  // B4b: the absent tile shows days (a half day ½), the sum counts each absent day once.
+  await expect(totals.getByTestId('p9-my-att-absent')).toContainText(String(month.absentDays));
+  const [w, o] = [await tile('p9-my-att-attended'), await tile('p9-my-att-off')];
+  await expect(totals.getByTestId('p9-my-att-sum')).toContainText(`${month.absent} absent`);
+  await expect(totals.getByTestId('p9-my-att-sum')).toContainText(`= ${w + month.absent + l + o} days with a status`);
   await expect(totals.getByTestId('p9-my-att-details')).toContainText(/Worked with half-day leave: [1-9]/);
   await expect(totals.getByTestId('p9-my-att-details')).toContainText(/Worked on a day off: [1-9]/);
   await expect(page.getByRole('cell', { name: /also Leave/ }).first()).toBeVisible();

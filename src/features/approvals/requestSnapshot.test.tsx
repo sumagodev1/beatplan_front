@@ -107,8 +107,8 @@ describe('request drawer', () => {
     );
     const snap = await screen.findByTestId('ai-correction-snapshot');
     expect(snap).toHaveTextContent('Wrong time');
-    expect(snap).toHaveTextContent(/Check-in\s*22:00\s*Check-out/);
-    expect(snap.textContent).toMatch(/29.*2026.*03:00 → .*29.*2026.*06:05/);
+    expect(snap).toHaveTextContent(/Check-in\s*10:00 PM\s*Check-out/);
+    expect(snap.textContent).toMatch(/29.*2026.*03:00 AM → .*29.*2026.*06:05 AM/);
     expect(snap).toHaveTextContent('Phone was off');
     expect(screen.queryByText(/form is not available/i)).toBeNull();
   });

@@ -126,7 +126,8 @@ const PAIRS: [string, z.ZodType][] = [
 /** Properties the web reads (optionally) before the server declares them. Keep empty unless a GAPS row says why. */
 // §11.7.3: the inbox / request detail label fields are on the server now.
 /** PHASE9_CONTRACT §9: inbox rows gain period / amount / subject (backend module pending). */
-const PENDING: Record<string, string[]> = {};
+/** `positionsHidden`: declared by the server from beatplan_back f1884d9 on (GAPS "Web: fields of the server's security fixes"). */
+const PENDING: Record<string, string[]> = { RecordWorkflowView: ['positionsHidden'] };
 
 const shapeKeys = (schema: z.ZodType): string[] | null => {
   let inner: unknown = schema;

@@ -13,7 +13,7 @@ import { orgDayOf } from '@/lib/time';
 import { isForbidden, isNotFound } from '@/features/platform/errors';
 import { targetAnchorOf } from './adapters';
 import { useMyId } from './who';
-import { useAsync } from '@/auth/hooks';
+import { useAsync, useAsyncFor } from '@/auth/hooks';
 import { Button, Callout, Card, DataTable, Drawer, EmptyState, Field, FilterBar, Input, NumberInput, PageHeader, Select, Tabs, Timeline, type Column } from '@/components/ui';
 import { LoadingState, Pager, ReasonDialog, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
 import { ErrorState } from './states';
@@ -225,7 +225,8 @@ function TargetsTab({
   const [page, setPage] = useUrlPage();
   const list = usePaged((pg) => targetsApi.list({ periodId, typeCode: typeCode || undefined, page: pg, pageSize: 25 }), [periodId, typeCode], [page, setPage]);
   const [creating, setCreating] = useState(false);
-  const rows = list.data?.rows ?? [];
+  // The target opened below can be changed and shared out: only the chosen period's own list counts.
+  const rows = list.current?.rows ?? [];
   const current = selected ?? rows[0]?.id ?? null;
   const cols: Column<TargetRow>[] = [
     {
@@ -258,16 +259,16 @@ function TargetsTab({
         </div>
       )}
       {closed && <Callout>{t('p8.targets.closed')}</Callout>}
-      {list.error && !list.data ? (
+      {list.error && !list.current ? (
         <ErrorState error={list.error} onRetry={list.reload} />
-      ) : !list.data ? (
+      ) : !list.current ? (
         <LoadingState />
       ) : rows.length === 0 ? (
         <EmptyState icon={Target} title={t('p8.targets.empty')} description={p.targetEdit && !closed ? t('p8.targets.emptyHint') : undefined} />
       ) : (
         <Card padded={false} data-testid="p8-target-list">
           <DataTable rows={rows} columns={cols} rowKey={(r) => r.id} sortMode="none" pageSize={100} rowClassName={(r) => (r.id === current ? 'bg-brand-50' : undefined)} />
-          <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />
+          <Pager page={list.page} pageSize={list.current.pageSize} total={list.current.total} hasMore={list.current.hasMore} onPage={list.setPage} />
         </Card>
       )}
       {current && <TargetPanel key={current} id={current} closed={closed} alloc={alloc} onAlloc={onAlloc} onChanged={list.reload} />}
@@ -332,7 +333,7 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
   // Every child node (paged), and people placed there at any time in the period (code review M9). A 403 / 404 on the
   // hierarchy (a manager who may not read it) is no error: the saved shares show, read-only (UI review M9).
   type Kids = [Awaited<ReturnType<typeof hierarchyApi.nodes>>['rows'], Awaited<ReturnType<typeof hierarchyApi.nodeAssignments>>, boolean];
-  const candidates = useAsync(async (): Promise<Kids> => {
+  const candidates = useAsyncFor(`${parentNode ?? ''}:${atAnchor}`, async (): Promise<Kids> => {
     // At the anchor the server lists who may hold a share (§11.9 `allocatable`); below it the tree is read.
     if (!parentNode || atAnchor) return [[], [], false];
     const soft = <T,>(pr: Promise<T>, empty: T): Promise<[T, boolean]> =>

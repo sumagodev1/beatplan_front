@@ -7,6 +7,10 @@ export const enP11 = {
   'p11.vis.moved': 'Moved to another day',
   'p11.vis.rejected': 'and {n} rejected, not counted',
   'p11.vis.rejected.one': 'and {n} rejected, not counted',
+  // Closing a week: somebody else is at it, or the answer was lost
+  'err.CONFLICT.IN_PROGRESS': 'Somebody is closing this week right now. Look again in a moment.',
+  'p11.close.unclear': 'No answer came in time. The week may be closed already; the page loads it again. If it still shows as open, you can close it again safely: it is never closed twice.',
+  'p11.close.unclearClosed': 'No answer came in time, but the week is closed.',
   // §13.B0 attendance totals: `leaveDays` with `halfDayLeaveNotWorked` as a hint
   'p11.att.inclHalfDays': 'incl. {n} half days',
   'p11.att.inclHalfDays.one': 'incl. {n} half day',

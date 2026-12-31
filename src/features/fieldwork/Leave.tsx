@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CalendarDays, CalendarOff, CalendarPlus, ListChecks, Scale, SlidersHorizontal } from 'lucide-react';
 import { t, tn } from '@/i18n';
+import { useAsyncFor } from '@/auth/hooks';
 import { usePerms, useTerm } from '@/hooks';
 import { addDays, orgDayOf } from '@/lib/time';
 import { leaveYearLabel, leaveYearOf, rememberLeaveStartMonth } from '@/lib/leaveYear';
@@ -689,7 +690,7 @@ export function AdjustDialog({ balance, year, onClose, onDone }: { balance: Leav
   const key = useAttemptKey();
   const fmt = useFieldFormat();
   // Review UI M3: the balance before → after, and a block when the leave type does not allow a negative balance.
-  const looked = useData(!balance && userId && typeCode ? () => leaveApi.balances({ userId, typeCode, year, page: 1, pageSize: 1 }) : null, [balance, userId, typeCode, year]);
+  const looked = useAsyncFor(JSON.stringify([userId, typeCode, year]), !balance && userId && typeCode ? () => leaveApi.balances({ userId, typeCode, year, page: 1, pageSize: 1 }) : null, [balance, userId, typeCode, year]);
   const current = balance ?? looked.data?.rows[0] ?? null;
   const after = current && delta ? Math.round((current.available + delta) * 100) / 100 : null;
   const negativeBlocked = after !== null && after < 0 && types.metaOf(typeCode)?.allowNegative !== true;
@@ -800,7 +801,8 @@ export function ApplyDialog({ onClose, onDone }: { onClose: () => void; onDone: 
   // change (both flags on one day would be "from the afternoon to noon", which the server refuses).
   const effFromHalf = halfAllowed && fromHalf && !(oneDay && toHalf) ? fromHalf : '';
   const effToHalf = halfAllowed && toHalf ? toHalf : '';
-  const preview = useData(
+  const preview = useAsyncFor(
+    JSON.stringify([typeCode, fromDate, toDate, effFromHalf, effToHalf]),
     typeCode && fromDate && toDate && !rangeError ? () => leaveApi.preview({ typeCode, fromDate, toDate, ...(effFromHalf ? { fromHalf: effFromHalf } : {}), ...(effToHalf ? { toHalf: effToHalf } : {}) }) : null,
     [typeCode, fromDate, toDate, effFromHalf, effToHalf, rangeError],
   );

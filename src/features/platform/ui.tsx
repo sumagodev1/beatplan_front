@@ -325,6 +325,8 @@ export function ExportButton({ onExport, fileName, label, testId }: { onExport: 
 
 /* ---------------- page-numbered lists ---------------- */
 export interface PagedState<T> extends AsyncState<PageResult<T>> {
+  /** The answer, only when it belongs to the filters of now (see usePagedReport). */
+  current: PageResult<T> | undefined;
   page: number;
   setPage: (p: number) => void;
 }
@@ -388,7 +390,16 @@ export function usePaged<T>(fetch: ((page: number) => Promise<PageResult<T>>) | 
 }
 
 /** `usePaged` for a paged result of any shape (e.g. the usage report: totals + rows + paging). */
-export function usePagedReport<R>(fetch: ((page: number) => Promise<R>) | null, deps: unknown[], pageState?: [number, (p: number) => void]): AsyncState<R> & { page: number; setPage: (p: number) => void } {
+export function usePagedReport<R>(
+  fetch: ((page: number) => Promise<R>) | null,
+  deps: unknown[],
+  pageState?: [number, (p: number) => void],
+): AsyncState<R> & {
+  page: number;
+  setPage: (p: number) => void;
+  /** The answer, only when it belongs to the filters of now (`data` may still be the one of before): for a page whose buttons act on it. */
+  current: R | undefined;
+} {
   const local = useState(1);
   const [page, setPage] = pageState ?? local;
   const key = JSON.stringify(deps);
@@ -399,8 +410,8 @@ export function usePagedReport<R>(fetch: ((page: number) => Promise<R>) | null, 
       setPage(1);
     }
   }, [key]);
-  const state = useAsync(fetch ? () => fetch(page) : null, [key, page]);
-  return { ...state, page, setPage };
+  const state = useAsync(fetch ? () => fetch(page).then((answer) => ({ key, answer })) : null, [key, page]);
+  return { ...state, data: state.data?.answer, current: state.data?.key === key ? state.data.answer : undefined, page, setPage };
 }
 
 export function Pager({ page, pageSize, total, hasMore, onPage, className }: { page: number; pageSize: number; total: number; hasMore: boolean; onPage: (p: number) => void; className?: string }) {

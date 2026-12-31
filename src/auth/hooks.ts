@@ -72,6 +72,17 @@ export function useAsync<T>(fn: (() => Promise<T>) | null, deps: unknown[]): Asy
 }
 
 /**
+ * `useAsync` for an answer that a button acts on: it counts only for the question it was asked with (`ask`: the chosen
+ * week, person, organization …). `useAsync` keeps the answer of before while the next one loads and when it fails; next
+ * to a new choice that would close, publish or save something else than what is chosen. Here `data` is then undefined:
+ * the screen shows its loading or error state and no button.
+ */
+export function useAsyncFor<T>(ask: string, fn: (() => Promise<T>) | null, deps: unknown[] = [ask]): AsyncState<T> {
+  const res = useAsync(fn ? () => fn().then((data) => ({ ask, data })) : null, deps);
+  return { ...res, data: res.data?.ask === ask ? res.data.data : undefined };
+}
+
+/**
  * After a failed client-side validation, move focus to the first invalid field of the page's form so keyboard and
  * screen-reader users land on the problem (its error is announced through aria-describedby).
  */

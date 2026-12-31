@@ -4,7 +4,7 @@
  */
 import { useState } from 'react';
 import { Save } from 'lucide-react';
-import { useAsync } from '@/auth/hooks';
+import { useAsyncFor } from '@/auth/hooks';
 import { t, tn } from '@/i18n';
 import { contrastRatio, isValidHex } from '@/lib/utils';
 import { toast } from '@/store/toast';
@@ -15,7 +15,7 @@ import { HEX_COLOR, type BrandingResponse } from '../schemas';
 import { Async, ReasonDialog, initials, WriteButton } from '../ui';
 
 export function BrandingPanel({ tenantId, tenantName, orgCode, onChanged }: { tenantId: string; tenantName: string; orgCode: string; onChanged?: () => void }) {
-  const brand = useAsync(() => platformApi.branding(tenantId), [tenantId]);
+  const brand = useAsyncFor(tenantId, () => platformApi.branding(tenantId), [tenantId]);
   return (
     <Async state={brand}>
       {(b) => (

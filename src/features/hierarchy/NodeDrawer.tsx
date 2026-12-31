@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { ArrowRightLeft, CalendarX2, MoveRight, Pencil, Plus, Power, Trash2, UserPlus, Users } from 'lucide-react';
 import { t } from '@/i18n';
-import { useAsync } from '@/auth/hooks';
+import { useAsync, useAsyncFor } from '@/auth/hooks';
 import { Badge, Button, Drawer, EmptyState, KeyValue } from '@/components/ui';
 import { ErrorState, LoadingState } from '@/features/platform/ui';
 import { isNotFound } from '@/features/platform/errors';
@@ -51,11 +51,11 @@ export function NodeDrawer({
   perms?: HierarchyPerms;
 }) {
   const [nonce, setNonce] = useState(0);
-  const detail = useAsync(asOf ? null : () => hierarchyApi.node(nodeId), [nodeId, nonce, asOf]);
+  const detail = useAsyncFor(nodeId, asOf ? null : () => hierarchyApi.node(nodeId), [nodeId, nonce, asOf]);
   const own = useHierarchyPerms(detail.data?.treeKey);
   const perms = forced ?? own;
   // Review M4: the as-of view loads its people itself (AsOfNode); here only today's.
-  const people = useAsync(asOf ? null : () => hierarchyApi.nodeAssignments(nodeId), [nodeId, nonce, asOf]);
+  const people = useAsyncFor(nodeId, asOf ? null : () => hierarchyApi.nodeAssignments(nodeId), [nodeId, nonce, asOf]);
   // Review H2: the ancestors the caller may open (scope-filtered); the others are plain text in the path.
   const inScope = useAsync(asOf || !detail.data?.breadcrumb.length ? null : () => hierarchyApi.ancestors(nodeId).then((a) => new Set(a.map((x) => x.id))), [nodeId, nonce, asOf, Boolean(detail.data?.breadcrumb.length)]);
   const [dialog, setDialog] = useState<Dialog | null>(null);

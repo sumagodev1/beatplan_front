@@ -2,6 +2,7 @@
  * The bell goes from one organization to the next without leaving the page (review T1): nothing of the one before may
  * stand beside the name of the new one, least of all a button that sends its plan or cycle.
  */
+import { useEffect } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
@@ -28,8 +29,12 @@ const subscription = (plan: string) => ({
 });
 const paged = (rows: unknown[]) => ({ rows, page: 1, pageSize: 25, total: rows.length, hasMore: false });
 let go: (to: string) => void = () => undefined;
+const remember = (nav: ReturnType<typeof useNavigate>) => {
+  go = (to) => void nav(to);
+};
 const Nav = () => {
-  go = useNavigate();
+  const nav = useNavigate();
+  useEffect(() => remember(nav), [nav]);
   return null;
 };
 const show = async () => {

@@ -1,5 +1,5 @@
 /** Settings typed for one role or person and not saved never stand in those of the next one (review P1; Back does that). */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
@@ -32,8 +32,12 @@ const { default: RoleEditorPage } = await import('./RoleEditor');
 const { default: UserDetailPage } = await import('./UserDetail');
 
 let go: (to: string) => void = () => undefined;
+const remember = (nav: ReturnType<typeof useNavigate>) => {
+  go = (to) => void nav(to);
+};
 const Nav = () => {
-  go = useNavigate();
+  const nav = useNavigate();
+  useEffect(() => remember(nav), [nav]);
   return null;
 };
 

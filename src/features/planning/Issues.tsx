@@ -10,7 +10,7 @@ import { useP8Paths } from './paths';
 import { ArrowUpCircle, MessageSquare, Plus, Send } from 'lucide-react';
 import { t, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { useAsync } from '@/auth/hooks';
+import { useAsync, useAsyncFor } from '@/auth/hooks';
 import { Badge, Button, Card, Checkbox, DataTable, EmptyState, Field, FilterBar, Input, KeyValue, PageHeader, Tabs, Textarea, Timeline, type Column } from '@/components/ui';
 import { ActionError, LoadingState, Pager, ReasonDialog, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
 import { ErrorState } from './states';
@@ -195,7 +195,7 @@ export function IssuePage() {
   const paths = useP8Paths();
   const { issueId = '' } = useParams();
   const p = useP8();
-  const res = useAsync(p.issueView || p.issueCreate ? () => issuesApi.get(issueId) : null, [issueId]);
+  const res = useAsyncFor(issueId, p.issueView || p.issueCreate ? () => issuesApi.get(issueId) : null, [issueId]);
   if (!p.issueView && !p.issueCreate) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'issue.record.view' } }} />;
   if (res.error && !res.data) {
     if (isNotFound(res.error))

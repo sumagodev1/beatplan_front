@@ -29,6 +29,8 @@ describe('answerKind', () => {
   });
   it('timeout, plain error, loading, empty, ready', () => {
     expect(answerKind({ error: err('REPORT_TIMEOUT', 503) })).toBe('timeout');
+    // no answer at all in our own time limit is the same to the person: too slow, choose less
+    expect(answerKind({ error: err('TIMEOUT', 0) })).toBe('timeout');
     expect(answerKind({ error: new Error('x') })).toBe('error');
     expect(answerKind({ loading: true })).toBe('loading');
     expect(answerKind({ empty: true })).toBe('empty');

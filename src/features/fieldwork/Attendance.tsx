@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { CalendarCheck, CalendarClock, ClipboardList, Clock3, Download, FilePlus2, LayoutDashboard } from 'lucide-react';
+import { placeOf } from '@/api/codes';
 import { t, tn, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
 import { addDays, orgDayOf, orgHHmm, orgLocalToInstant } from '@/lib/time';
@@ -186,7 +187,7 @@ export function TodayPanel() {
                 cell: (r) => (
                   <Badge tone={r.state === 'CHECKED_IN' ? 'green' : r.state === 'ABSENT' ? 'red' : r.state === 'NOT_STARTED' ? 'amber' : 'neutral'}>{codeWord('personState', r.state)}</Badge>
                 ),
-                sortValue: (r) => PERSON_STATES.indexOf(r.state),
+                sortValue: (r) => placeOf(PERSON_STATES, r.state),
               },
               { key: 'in', header: t('p9.att.checkIn'), cell: (r) => fmt.time(r.checkInAt), sortValue: (r) => r.checkInAt ?? '' },
               { key: 'late', header: t('p9.att.late'), cell: (r) => (r.lateMinutes ? fmt.minutes(r.lateMinutes) : '—'), hideBelow: 'sm' },
@@ -224,7 +225,21 @@ function MyTotals({ totals }: { totals: Parameters<typeof attendanceTotalsView>[
     <div className="mb-3" data-testid="p9-my-att-totals">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-5">
         <Tile label={t('p10.att.tAttended')} value={fmt.num(v.worked)} tone="green" testId="p9-my-att-attended" />
-        <Tile label={t('p9.att.tAbsent')} value={fmt.num(v.absent)} tone="red" testId="p9-my-att-absent" />
+        <Tile
+          label={t('p9.att.tAbsent')}
+          value={
+            <>
+              {fmt.num(v.absentDays)}
+              {v.absentHalves && (
+                <span className="mt-0.5 block text-xs font-normal text-ink-2" data-testid="p9-my-att-absent-half">
+                  {t('p11.att.halfCountsHalf')}
+                </span>
+              )}
+            </>
+          }
+          tone="red"
+          testId="p9-my-att-absent"
+        />
         <Tile
           label={t('p9.att.tLeave')}
           value={
@@ -248,7 +263,7 @@ function MyTotals({ totals }: { totals: Parameters<typeof attendanceTotalsView>[
         </p>
       ) : (
         <p className="mt-1.5 text-xs text-ink-2" data-testid="p9-my-att-sum">
-          {t('p10.att.sumLine', { worked: fmt.num(v.worked), absent: fmt.num(v.absent), leave: fmt.num(v.leave), off: fmt.num(v.off), days: fmt.num(v.days) })}
+          {t('p10.att.sumLine', { worked: fmt.num(v.worked), absent: fmt.num(v.sum.absent), leave: fmt.num(v.sum.leave), off: fmt.num(v.off), days: fmt.num(v.days) })}
         </p>
       )}
       <p className="mt-0.5 text-xs text-ink-2" data-testid="p9-my-att-details">
@@ -449,7 +464,7 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                           const text = d?.statusCode ? shortOf(d.statusCode) : '·';
                           // Review H1 #2: a day with two statuses (e.g. worked on a leave day) says so in text, not only colour.
                           const also = d ? otherStatusCodes(d.statusCode, d.statusCodes) : [];
-                          const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(date), status: label }) + (also.length ? ` · ${t('p10.att.alsoStatus', { statuses: also.map((c) => statuses.label(c)).join(', ') })}` : '') + (d?.fieldWorkStartedAt ? ` · ${t('p10.att.fieldWorkAt', { time: fmt.time(d.fieldWorkStartedAt) })}` : '') + (d?.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
+                          const name = t('p9.att.cellLabel', { name: r.userName, date: fmt.date(date), status: label }) + (also.length ? ` · ${t('p10.att.alsoStatus', { statuses: also.map((c) => statuses.label(c)).join(', ') })}` : '') + (d?.leavePart ? ` · ${t(`p11.att.leavePart.${d.leavePart}`)}` : '') + (d?.fieldWorkStartedAt ? ` · ${t('p10.att.fieldWorkAt', { time: fmt.time(d.fieldWorkStartedAt) })}` : '') + (d?.correctionPending ? ` · ${t('p9.att.corrPending')}` : '');
                           const here = at.r === ri && at.c === ci;
                           return (
                             <td key={date} role="gridcell" className="px-0.5 py-1 text-center">
@@ -489,7 +504,17 @@ export function RegisterPanel({ userId }: { userId?: string }) {
                         const val = (x: number | null) => (x === null ? '—' : fmt.num(x));
                         const cells: Record<TotalKey, ReactNode> = {
                           worked: val(v.worked),
-                          absent: val(v.absent),
+                          // B4b: absence in days (a half day ½), as Attendance % counts it
+                          absent: (
+                            <>
+                              {fmt.num(v.absentDays)}
+                              {v.absentHalves && (
+                                <span className="block text-[0.6875rem] font-normal whitespace-nowrap text-ink-2" data-testid="p9-reg-absent-half">
+                                  {t('p11.att.halfCountsHalf')}
+                                </span>
+                              )}
+                            </>
+                          ),
                           // §13.B0: the leave total in days (a half-day leave without work is ½), the halves named below it.
                           leave: (
                             <>
@@ -1108,7 +1133,11 @@ export function MyAttendancePage() {
   };
   const statusText = (d: MyAttendanceDay) =>
     d.statusCode
-      ? [statuses.label(d.statusCode), ...otherStatusCodes(d.statusCode, d.statusCodes).map((c) => t('p10.att.alsoStatus', { statuses: statuses.label(c) }))].join(' · ')
+      ? [
+          statuses.label(d.statusCode),
+          ...otherStatusCodes(d.statusCode, d.statusCodes).map((c) => t('p10.att.alsoStatus', { statuses: statuses.label(c) })),
+          ...(d.leavePart ? [t(`p11.att.leavePart.${d.leavePart}`)] : []),
+        ].join(' · ')
       : d.nonWorking ? d.nonWorking.label || codeWord('nonWorking', d.nonWorking.kind) : d.date > today ? '—' : t('p9.att.noRecord');
   const cols: Column<MyAttendanceDay>[] = [
     {

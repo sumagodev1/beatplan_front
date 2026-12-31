@@ -40,7 +40,7 @@ import {
 } from 'lucide-react';
 import { hasMessage, t, tn, type MessageKey } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { useAsync } from '@/auth/hooks';
+import { useAsync, useAsyncFor } from '@/auth/hooks';
 import { Badge, Button, Callout, Card, Checkbox, Dialog, Drawer, EmptyState, Field, Input, Menu, NumberInput, PageHeader, SearchInput, Select, Timeline } from '@/components/ui';
 import { MAP_COLORS, MapLegend, SimulatedMap, type MapMarker } from '@/components/domain/SimulatedMap';
 import { LoadingState, Pager, ReasonDialog, useAttemptKey, useDebounced, usePaged } from '@/features/platform/ui';
@@ -285,7 +285,7 @@ export default function PlanBuilderPage() {
   const paths = useP8Paths();
   const { planId = '' } = useParams();
   const p = useP8();
-  const res = useAsync(p.planView ? () => plansApi.get(planId) : null, [planId, p.planView]);
+  const res = useAsyncFor(planId, p.planView ? () => plansApi.get(planId) : null, [planId, p.planView]);
   const term = useTerm();
   // The day being looked at survives a reload after a save / move (the workspace is keyed by version).
   const [kept, setKept] = useState<{ planId: string; day: string } | null>(null);

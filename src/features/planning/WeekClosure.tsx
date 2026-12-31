@@ -10,9 +10,10 @@ import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { useP8Paths } from './paths';
 import { Lock, Sigma } from 'lucide-react';
+import { ApiError, mayHaveBeenSaved } from '@/api';
 import { t, tn } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { useAsync } from '@/auth/hooks';
+import { useAsyncFor } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
 import { Badge, Callout, Card, DataTable, EmptyState, FilterBar, PageHeader, Tabs, Button, type Column } from '@/components/ui';
 import { LoadingState, Pager, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
@@ -47,14 +48,15 @@ export default function WeekClosurePage() {
   const lastEnded = periods.data ? [...periods.data].reverse().find((x) => x.endDate < today) : undefined;
   const periodId = params.get('period') || lastEnded?.id || currentPeriod(periods.data, today)?.id || '';
   const nodeId = params.get('node') || '';
-  const res = useAsync(periodId && canView && tab === 'summary' ? () => closureApi.summary({ periodId, nodeId: nodeId || undefined, page, pageSize: 25 }) : null, [
-    periodId,
-    nodeId,
-    page,
-    tab,
-    canView,
-  ]);
-  const [closing, setClosing] = useState(false);
+  // Closing cannot be taken back: figures and button belong to the week, level and page chosen now, or there are none.
+  const res = useAsyncFor(
+    JSON.stringify([periodId, nodeId, page]),
+    periodId && canView && tab === 'summary' ? () => closureApi.summary({ periodId, nodeId: nodeId || undefined, page, pageSize: 25 }) : null,
+    [periodId, nodeId, page, tab, canView],
+  );
+  const shown = res.data?.periodId === periodId ? res.data : undefined;
+  // The week the dialog was opened for: it stays that one whatever is chosen or loaded behind it.
+  const [closing, setClosing] = useState<WeekSummary | null>(null);
   if (!canView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'plan.record.view' } }} />;
   const period = periods.data?.find((x) => x.id === periodId);
   const ended = period ? period.endDate <= today : false;
@@ -68,9 +70,9 @@ export default function WeekClosurePage() {
         actions={
           p.periodClose &&
           tab === 'summary' &&
-          res.data &&
-          !res.data.frozen && (
-            <Button variant="primary" icon={Lock} disabled={!ended} title={!ended ? t('p8.close.notEnded') : undefined} onClick={() => setClosing(true)} data-testid="p8-close-week">
+          shown &&
+          !shown.frozen && (
+            <Button variant="primary" icon={Lock} disabled={!ended} title={!ended ? t('p8.close.notEnded') : undefined} onClick={() => setClosing(shown)} data-testid="p8-close-week">
               {t('p8.close.close')}
             </Button>
           )
@@ -120,13 +122,13 @@ export default function WeekClosurePage() {
           </div>
           {!periodId ? (
             <EmptyState icon={Sigma} title={t('p8.period.noneHere')} />
-          ) : res.error && !res.data ? (
+          ) : res.error && !shown ? (
             <ErrorState error={res.error} onRetry={res.reload} />
-          ) : !res.data ? (
+          ) : !shown ? (
             <LoadingState />
           ) : (
             <Summary
-              data={res.data}
+              data={shown}
               ended={ended}
               page={page}
               onPage={setPage}
@@ -138,24 +140,59 @@ export default function WeekClosurePage() {
           )}
         </>
       )}
-      {closing && res.data && <CloseWeek data={res.data} onClose={() => setClosing(false)} onDone={() => (res.reload(), periods.reload())} />}
+      {closing && (
+        <CloseWeek
+          data={closing}
+          closedNow={shown?.periodId === closing.periodId && shown.frozen}
+          onClose={() => setClosing(null)}
+          onDone={() => {
+            res.reload();
+            periods.reload();
+          }}
+        />
+      )}
     </>
   );
 }
 
-function CloseWeek({ data, onClose, onDone }: { data: WeekSummary; onClose: () => void; onDone: () => void }) {
+function CloseWeek({
+  data,
+  closedNow,
+  onClose,
+  onDone,
+}: {
+  data: WeekSummary;
+  /** The page behind has loaded again and this week is closed: nothing left to do here. */
+  closedNow: boolean;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const fmt = usePlanFormat();
   const key = useAttemptKey();
+  const [unclear, setUnclear] = useState(false);
   return (
     <ActionDialog
       title={t('p8.close.close')}
       description={t('p8.close.closeHint', { range: fmt.range(data.periodStart, data.periodEnd) })}
       confirmLabel={t('p8.close.close')}
+      cancelLabel={closedNow ? t('common.close') : undefined}
       tone="danger"
+      disabled={closedNow}
       onClose={onClose}
       onConfirm={async () => {
         const body = { periodId: data.periodId };
-        const r = await closureApi.close(body, key('week.close', null, body));
+        setUnclear(false);
+        let r: WeekClosureRow;
+        try {
+          r = await closureApi.close(body, key('week.close', null, body));
+        } catch (e) {
+          // Somebody else closed it or is closing it, or the answer was lost: look again; a second try has the same key.
+          const lost = mayHaveBeenSaved(e);
+          const reason = e instanceof ApiError ? (e.details as { reason?: string } | null | undefined)?.reason : undefined;
+          if (lost || reason === 'ALREADY_CLOSED' || reason === 'IN_PROGRESS') onDone();
+          if (lost) return setUnclear(true);
+          throw e;
+        }
         toast.success(t('p8.close.closedDone', { flagged: r.pendingFlagged, carried: r.carriedForward, plansText: tn('p8.close.plansCompleted', r.plansCompleted) }));
         onClose();
         onDone();
@@ -167,16 +204,34 @@ function CloseWeek({ data, onClose, onDone }: { data: WeekSummary; onClose: () =
         <li>{t('p8.close.step.carry', { missed: data.totals.missed, pending: data.totals.pending })}</li>
         <li>{t('p8.close.step.plans')}</li>
       </ul>
+      {unclear && (
+        <Callout tone={closedNow ? 'success' : 'warning'} className="mt-3">
+          <span data-testid="p8-close-unclear">{t(closedNow ? 'p11.close.unclearClosed' : 'p11.close.unclear')}</span>
+        </Callout>
+      )}
     </ActionDialog>
   );
 }
 
 type Col = { key: string; label: string; cell: (r: WeekFigures) => ReactNode };
 
-function useColumns(): Col[] {
+function useColumns(frozen: boolean): Col[] {
   const fmt = usePlanFormat();
   return [
-    { key: 'planned', label: t('p8.close.planned'), cell: (r) => fmt.num(r.planned) },
+    {
+      key: 'planned',
+      label: t('p8.close.planned'),
+      // B4b: in a running week adherence counts only what was due by now; say that number when it differs (never for a closed week)
+      cell: (r) =>
+        !frozen && typeof r.plannedToDate === 'number' && r.plannedToDate !== r.planned ? (
+          <span className="inline-flex flex-col" data-testid="week-planned-to-date">
+            <span>{fmt.num(r.planned)}</span>
+            <span className="text-xs text-ink-3">{tn('p11.close.plannedToDate', r.plannedToDate, { n: fmt.num(r.plannedToDate) })}</span>
+          </span>
+        ) : (
+          fmt.num(r.planned)
+        ),
+    },
     { key: 'completed', label: t('p8.close.completed'), cell: (r) => fmt.num(r.completed) },
     { key: 'missed', label: t('p8.close.missed'), cell: (r) => fmt.num(r.missed) },
     { key: 'pending', label: t('p8.close.pending'), cell: (r) => fmt.num(r.pending) },
@@ -202,8 +257,11 @@ function FiguresTable<R extends WeekFigures>({
   rowKey,
   rowHead,
   testId,
+  frozen,
 }: {
   rows: R[];
+  /** The figures of a closed week. */
+  frozen: boolean;
   totals?: WeekFigures;
   label: string;
   caption: string;
@@ -212,7 +270,7 @@ function FiguresTable<R extends WeekFigures>({
   rowHead: (r: R) => ReactNode;
   testId: string;
 }) {
-  const cols = useColumns();
+  const cols = useColumns(frozen);
   return (
     <Card padded={false} data-testid={testId}>
       <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={label}>
@@ -296,6 +354,7 @@ function Summary({ data, ended, page, onPage, onNode }: { data: WeekSummary; end
       {data.nodes.length > 0 && (
         <FiguresTable
           rows={data.nodes}
+          frozen={data.frozen}
           label={t('p8.close.nodesLabel')}
           caption={t('p8.close.nodesCaption', { range })}
           head={t('p8.plan.node')}
@@ -315,6 +374,7 @@ function Summary({ data, ended, page, onPage, onNode }: { data: WeekSummary; end
         <>
           <FiguresTable
             rows={data.employees}
+            frozen={data.frozen}
             totals={data.totals}
             label={t('p8.close.tableLabel')}
             caption={t('p8.close.caption', { range })}

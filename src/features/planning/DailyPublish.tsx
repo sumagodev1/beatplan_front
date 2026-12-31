@@ -6,13 +6,13 @@
  * be published (400 PAST_DAY), so the button is off for them.
  */
 import { usableDate } from '@/lib/dateEntry';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useP8Paths } from './paths';
 import { CalendarCheck, RefreshCw, Send } from 'lucide-react';
 import { t } from '@/i18n';
 import { useTerm } from '@/hooks';
-import { useAsync } from '@/auth/hooks';
+import { useAsyncFor } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
 import { Badge, Button, Callout, DataTable, EmptyState, Field, FilterBar, PageHeader, SearchInput, type Column, UrlDateFilter } from '@/components/ui';
 import { LoadingState, Pager, useAttemptKey, useDebounced, usePaged, useUrlPage } from '@/features/platform/ui';
@@ -58,7 +58,8 @@ export default function DailyPublishPage() {
   const [q, setQ] = useState(f('q'));
   const dq = useDebounced(q.trim(), 300);
   const [nodeName, setNodeName] = useState<string | null>(null);
-  const period = useAsync(p.planView ? () => periodsApi.list({ kind: 'DAY', containing: date }).then((l) => l[0] ?? null) : null, [date, p.planView]);
+  // Publishing cannot be taken back: only the chosen day's own answer counts, never the one of the day before it.
+  const period = useAsyncFor(date, p.planView ? () => periodsApi.list({ kind: 'DAY', containing: date }).then((l) => l[0] ?? null) : null, [date, p.planView]);
   const periodId = period.data?.id ?? null;
   const list = usePaged(
     p.planView && periodId ? (pg) => plansApi.list({ kind: 'DAY', periodId, nodeId: f('node') || undefined, q: dq || undefined, page: pg, pageSize: 50 }) : null,
@@ -72,7 +73,13 @@ export default function DailyPublishPage() {
   const [result, setResult] = useState<DailyPublishResult | null>(null);
   const [generated, setGenerated] = useState<DailyGenerateResult | null>(null);
   const key = useAttemptKey();
-  const rows = list.data?.rows ?? [];
+  // The plans picked for another day are not picked for this one.
+  useEffect(() => {
+    setSelected([]);
+    setPickedRows(new Map());
+    setDialog(null);
+  }, [date]);
+  const rows = list.current?.rows ?? [];
   const known = new Map([...pickedRows, ...rows.map((r) => [r.id, r] as const)]);
   const chosen = selected.filter((id) => {
     const r = known.get(id);
@@ -222,9 +229,9 @@ export default function DailyPublishPage() {
       )}
       {period.error && !period.data ? (
         <ErrorState error={period.error} onRetry={period.reload} />
-      ) : period.data === undefined || (periodId && !list.data && !list.error) ? (
+      ) : period.data === undefined || (periodId && !list.current && !list.error) ? (
         <LoadingState />
-      ) : list.error && !list.data ? (
+      ) : list.error && !list.current ? (
         <ErrorState error={list.error} onRetry={list.reload} />
       ) : !periodId || rows.length === 0 ? (
         <EmptyState icon={CalendarCheck} title={t('p8.daily.empty')} description={p.planCreate && !past ? t('p8.daily.emptyHint') : undefined} />
@@ -241,7 +248,7 @@ export default function DailyPublishPage() {
             onSelectedChange={choose}
             rowSelectable={(r) => (isReady(r) ? true : t('p8.daily.notPublishable', { status: labelOf(r.statusLabels, r.status) }))}
           />
-          {list.data && <Pager page={list.page} pageSize={list.data.pageSize} total={list.data.total} hasMore={list.data.hasMore} onPage={list.setPage} />}
+          {list.current && <Pager page={list.page} pageSize={list.current.pageSize} total={list.current.total} hasMore={list.current.hasMore} onPage={list.setPage} />}
         </>
       )}
       {dialog === 'generate' && (

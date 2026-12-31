@@ -137,15 +137,8 @@ describe.skipIf(!available)('Phase 8 web ↔ backend contract, §11.1–§11.6 (
   it('declares every Phase 8 component the web reads', () => {
     expect(PAIRS.filter(([n]) => !all[n]).map(([n]) => n)).toEqual([]);
   });
-  /**
-   * Optional fields the web reads before the server branch that sends them is merged (contract §3.3, P11-B98: B4b
-   * `plannedReason` and `reason` of a target's achievement). Against a server that has them they are simply its fields.
-   */
-  const AHEAD: Record<string, string[]> = { TargetAchievement: ['plannedReason', 'reason'] };
   it.each(PAIRS)('%s: the web schema declares exactly the server fields', (name, schema) => {
-    const server = keysOf(name);
-    expect(Object.keys(shapeOf(schema)).sort()).toEqual([...new Set([...server, ...(AHEAD[name] ?? [])])].sort());
-    for (const k of AHEAD[name] ?? []) expect(shapeOf(schema)[k]?.safeParse(undefined).success, `${name}.${k} must stay optional until the server sends it`).toBe(true);
+    expect(Object.keys(shapeOf(schema)).sort()).toEqual(keysOf(name).sort());
   });
   it.each(PAIRS)('%s: every non-nullable field the server requires is required by the web too', (name, schema) => {
     const s = deref(all[name]);

@@ -47,6 +47,8 @@ export const ERROR_CODES = [
   'EXPORT_NOT_READY',
   'EXPORT_EXPIRED',
   'EXPORT_SCOPE_CHANGED',
+  // Phase 11 (§13.B6a): a report or figure query past the statement timeout (503): narrow the filter or export
+  'REPORT_TIMEOUT',
 ] as const;
 
 export type KnownErrorCode = (typeof ERROR_CODES)[number];
@@ -116,6 +118,15 @@ export class ApiError extends Error {
     const d = this.details as { fields?: Record<string, string> } | undefined;
     return d && typeof d === 'object' && d.fields && typeof d.fields === 'object' ? d.fields : {};
   }
+}
+
+/**
+ * beatplan_back P11-K81 (and the report gate of §13.B6a): 429 RATE_LIMITED `details.reason: TOO_MANY_RUNNING` — too many
+ * cards, KPI answers, calendars, maps or reports of this person (`scope: PERSON`) or of the server (`SERVER`) run at
+ * once. Nothing was done; the client tries once more after `Retry-After`, then leaves it to the person.
+ */
+export function isTooManyRunning(e: unknown): e is ApiError {
+  return e instanceof ApiError && e.code === 'RATE_LIMITED' && (e.details as { reason?: unknown } | null | undefined)?.reason === 'TOO_MANY_RUNNING';
 }
 
 /**

@@ -4,9 +4,10 @@
  * rollback), support access and payments.
  * Each tab loads its own data (PHASE3_CONTRACT §2–§6); the selected tab is kept in the URL (`?tab=`).
  */
+import { Fragment } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, Building2, CreditCard, SearchX, FileClock, Gauge, Globe, History, LifeBuoy, ListTree, Network, Palette, ReceiptText, ScrollText, Smartphone, ToggleRight, Users } from 'lucide-react';
-import { useAsync } from '@/auth/hooks';
+import { useAsync, useAsyncFor } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { Badge, Button, EmptyState, PageHeader, Tabs } from '@/components/ui';
 import { platformApi } from '@/features/platform/api';
@@ -38,7 +39,8 @@ export default function TenantDetailPage() {
     if (k !== 'overview') next.set('tab', k);
     setParams(next, { replace: true });
   };
-  const tenant = useAsync(() => platformApi.tenant(tenantId), [tenantId]);
+  // The bell and a link go from one organization to the next without leaving this page: only the address's own one counts.
+  const tenant = useAsyncFor(tenantId, () => platformApi.tenant(tenantId));
   // Catalogue labels for module / limit names in every tab (preflight, add-ons, history).
   const catalogue = useAsync(() => platformApi.features(), []);
   if (catalogue.data) rememberFeatureLabels(catalogue.data);
@@ -84,7 +86,8 @@ export default function TenantDetailPage() {
       />
       <Async state={tenant}>
         {(tn) => (
-          <>
+          // Every tab starts anew for each organization: no figures, drafts or open dialogs of the one before.
+          <Fragment key={tn.id}>
             <Tabs
               className="mb-4"
               value={tab}
@@ -124,7 +127,7 @@ export default function TenantDetailPage() {
             {tab === 'config' && <ConfigVersionsTab tenantId={tn.id} onChanged={tenant.reload} />}
             {tab === 'support' && <SupportPanel tenantId={tn.id} />}
             {tab === 'payments' && <PaymentsTab tenant={tn} />}
-          </>
+          </Fragment>
         )}
       </Async>
     </>

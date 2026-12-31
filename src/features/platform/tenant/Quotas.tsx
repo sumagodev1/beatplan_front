@@ -4,7 +4,7 @@
  */
 import { useState } from 'react';
 import { Plus, Save, Trash2 } from 'lucide-react';
-import { useAsync } from '@/auth/hooks';
+import { useAsyncFor } from '@/auth/hooks';
 import { t } from '@/i18n';
 import { toast } from '@/store/toast';
 import { Badge, Callout, EmptyState, Input, Panel } from '@/components/ui';
@@ -27,9 +27,9 @@ const toRow = (q: LevelQuotaRow): Row => ({
 });
 
 export function QuotasPanel({ tenantId, maxLevels }: { tenantId: string; maxLevels: number }) {
-  const quotas = useAsync(() => platformApi.quotas(tenantId), [tenantId]);
+  const quotas = useAsyncFor(tenantId, () => platformApi.quotas(tenantId), [tenantId]);
   // E7: open threshold alerts come with the organization's entitlements (absent on an older backend → nothing shown).
-  const ent = useAsync(() => platformApi.entitlements(tenantId), [tenantId]);
+  const ent = useAsyncFor(tenantId, () => platformApi.entitlements(tenantId), [tenantId]);
   return (
     <>
       <QuotaAlerts alerts={ent.data?.alerts} audience="platform" />

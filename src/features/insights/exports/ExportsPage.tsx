@@ -13,7 +13,7 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Ban, Download, FileSpreadsheet, RefreshCcw } from 'lucide-react';
-import { t, tn, type MessageKey } from '@/i18n';
+import { hasMessage, t, tn, type MessageKey } from '@/i18n';
 import { fmtBytesKb, fmtNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/store/toast';
@@ -31,7 +31,7 @@ import { useExportList } from './useExportList';
 import type { ExportJob } from './schemas';
 import { reasonText } from './texts';
 
-const STAGE_TONE: Record<ExportStage, Tone> = { QUEUED: 'neutral', RUNNING: 'blue', BUSY: 'amber', READY: 'green', EXPIRED: 'neutral', FAILED: 'red', CANCELLED: 'neutral' };
+const STAGE_TONE: Record<ExportStage, Tone> = { UNKNOWN: 'neutral', QUEUED: 'neutral', RUNNING: 'blue', BUSY: 'amber', READY: 'green', EXPIRED: 'neutral', FAILED: 'red', CANCELLED: 'neutral' };
 
 /** Opens the short-lived link the server gave (a file download, never shown or stored). */
 function openLink(url: string, fileName: string) {
@@ -181,6 +181,8 @@ export default function ExportsPage() {
   );
 }
 
+/** The name of a file format; a format this web does not know is named as the server writes it. */
+const formatName = (f: string) => (hasMessage(`insights.export.format.${f}`) ? t(`insights.export.format.${f}` as MessageKey) : f);
 const titleIdOf = (j: Pick<ExportJob, 'id'>) => `export-${j.id}-title`;
 
 function ListSkeleton() {
@@ -216,7 +218,7 @@ function JobCard({ job: j, now, busy, onCancel, onDownload, onRepeat }: { job: E
             <h2 id={titleId} tabIndex={-1} className="text-sm font-semibold break-words text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand">
               {j.title}
             </h2>
-            <p className="text-xs break-all text-ink-3">{[t(`insights.export.format.${j.format}` as MessageKey), j.fileName].filter(Boolean).join(' · ')}</p>
+            <p className="text-xs break-all text-ink-3">{[formatName(j.format), j.fileName].filter(Boolean).join(' · ')}</p>
           </div>
         </div>
         <Badge tone={STAGE_TONE[stage]} dot>

@@ -191,4 +191,32 @@ describe('W7 review of df99cf3: area, pages, errors', () => {
     // the same render that drops the person drops their error
     expect(retry()).toBe(0);
   });
+
+  it('quick clicks on "next" of a day\'s people never ask past the last page', async () => {
+    calls.calendar.mockResolvedValue(calendarOf({}, false));
+    const later: ((v: unknown) => void)[] = [];
+    calls.day.mockImplementation(
+      (q: { page: number; layer: string }) =>
+        new Promise((resolve) => {
+          const answer = {
+            date: '2027-01-05',
+            layer: q.layer,
+            hiddenPeople: false,
+            rows: Array.from({ length: 25 }, (_, i) => ({ user: { id: `p${q.page}-${i}`, code: null, name: `Person ${q.page}-${i}`, inactive: false }, count: '1' })),
+            pagination: { page: q.page, pageSize: 25, total: 50 },
+          };
+          if (q.page === 1) resolve(answer);
+          else later.push(() => resolve(answer));
+        }),
+    );
+    show(<CalendarPage scope="ORG" />, '/org/calendar?month=2027-01&view=month&nodeId=n1&day=2027-01-05');
+    await screen.findAllByText('Person 1-0');
+    const cell = screen.getByTestId('cal-day-completed_visits');
+    fireEvent.click(within(cell).getByRole('button', { name: /Next/ }));
+    await waitFor(() => expect(calls.day).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
+    // page 2 of 2 is loading: "next" is no longer offered
+    const next = within(cell).queryByRole('button', { name: /Next/ });
+    expect(next === null || next.hasAttribute('disabled')).toBe(true);
+    expect(calls.day.mock.calls.every(([q]) => (q as { page: number }).page <= 2)).toBe(true);
+  });
 });

@@ -224,6 +224,47 @@ describe('token refresh', () => {
 const busy = (after: string | null = '2') =>
   jsonResponse(503, fail('INTERNAL_ERROR', 'The server is busy. Please try again in a moment.', { retryable: true, details: { reason: 'SERVER_BUSY', retryAfterSeconds: 2 } }), after === null ? {} : { 'Retry-After': after });
 
+const tooMany = (reason: string | null, scope = 'PERSON') =>
+  jsonResponse(429, fail('RATE_LIMITED', 'Too many figures are being calculated. Please wait a moment', { retryable: true, details: { ...(reason ? { reason, scope, max: 4 } : {}), retryAfterSeconds: 1 } }), { 'Retry-After': '1' });
+
+describe('429 TOO_MANY_RUNNING (P11-K81: cards, /kpis, calendar, map)', () => {
+  it('is tried once more after Retry-After, then the error is the person\'s', async () => {
+    const sleep = vi.fn((_ms: number) => Promise.resolve());
+    const { fetch, calls } = mockFetch(tooMany('TOO_MANY_RUNNING'), tooMany('TOO_MANY_RUNNING'), jsonResponse(200, ok('late')));
+    const err = await caught(client(fetch, { sleep, maxRetries: 2 }).get('/insights/kpis/values'));
+    expect(calls).toHaveLength(2);
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep.mock.calls[0][0]).toBeGreaterThanOrEqual(1000);
+    expect(err).toMatchObject({ code: 'RATE_LIMITED', status: 429, details: { reason: 'TOO_MANY_RUNNING', scope: 'PERSON' } });
+  });
+
+  it('a second try that gets through is the answer', async () => {
+    const { fetch, calls } = mockFetch(tooMany('TOO_MANY_RUNNING', 'SERVER'), jsonResponse(200, ok({ items: [] })));
+    const res = await client(fetch, { sleep: noSleep, maxRetries: 2 }).get('/insights/map');
+    expect(res.data).toEqual({ items: [] });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('the mock answers as the gate of the server does: 429, the details and the same Retry-After; then the handler again', async () => {
+    const server = createMockServer({ baseUrl: '/api/v1' }).on('POST', '/kpis/values', () => ({ items: [] }));
+    server.tooManyRunning('POST', '/kpis/values', 2, { scope: 'SERVER', retryAfterSeconds: 3 });
+    const sleep = vi.fn((_ms: number) => Promise.resolve());
+    const api = createHttpClient({ baseUrl: '/api/v1', fetch: server.fetch, sleep, maxRetries: 2 });
+    const err = await caught(api.post('/kpis/values', {}));
+    expect(err).toMatchObject({ code: 'RATE_LIMITED', status: 429, retryable: true, retryAfterSeconds: 3, details: { reason: 'TOO_MANY_RUNNING', scope: 'SERVER', max: 8, retryAfterSeconds: 3 } });
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect((await api.post('/kpis/values', {})).data).toEqual({ items: [] });
+  });
+
+  it('other 429s keep the usual retries', async () => {
+    for (const reason of [null, 'TOO_MANY_WAITING']) {
+      const { fetch, calls } = mockFetch(tooMany(reason), tooMany(reason), tooMany(reason));
+      await caught(client(fetch, { sleep: noSleep, maxRetries: 2 }).get('/x'));
+      expect(calls).toHaveLength(3);
+    }
+  });
+});
+
 describe('SERVER_BUSY (503, Retry-After)', () => {
   it('waits as long as Retry-After says (with a little spread), at most the usual retries, same key', async () => {
     const sleep = vi.fn((_ms: number) => Promise.resolve());
@@ -426,6 +467,13 @@ describe('mock server (VITE_API_MODE=mock)', () => {
     await expect(c.get('/boom')).rejects.toMatchObject({ code: 'FORBIDDEN', status: 403 });
     await expect(c.get('/crash')).rejects.toMatchObject({ code: 'UNKNOWN', status: 500 });
     await expect(c.get('/nothing')).rejects.toMatchObject({ code: 'MOCK_NOT_IMPLEMENTED', status: 501 });
+  });
+
+  it('a fixed path wins over a parameter whatever the order the routes were added in', async () => {
+    const server = createMockServer().on('GET', '/reports/:code', ({ params }) => `report ${params.code}`).on('GET', '/reports/exports', () => 'exports');
+    const read = async (p: string) => ((await (await server.fetch(new URL(`http://x/api/v1${p}`))).json()) as { data: unknown }).data;
+    expect(await read('/reports/exports')).toBe('exports');
+    expect(await read('/reports/RPT-05')).toBe('report RPT-05');
   });
 
   it('supports artificial latency and URL inputs', async () => {

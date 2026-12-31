@@ -13,7 +13,7 @@ import { CheckCheck, Plus, UserMinus } from 'lucide-react';
 import { t, tn, type MessageKey } from '@/i18n';
 import { ApiError } from '@/api/errors';
 import { useTerm } from '@/hooks';
-import { useAsync } from '@/auth/hooks';
+import { useAsyncFor } from '@/auth/hooks';
 import { orgDayOf } from '@/lib/time';
 import { Badge, Button, Callout, Card, Checkbox, DataTable, EmptyState, Field, FilterBar, Input, PageHeader, Select, StepperBar, Textarea, type Column } from '@/components/ui';
 import { LoadingState, Pager, ReasonDialog, useAttemptKey, usePaged, useUrlPage } from '@/features/platform/ui';
@@ -145,7 +145,7 @@ export function ReplanningEventPage() {
   const { eventId = '' } = useParams();
   const p = useP8();
   const canView = p.replanManage || p.exceptionView;
-  const res = useAsync(canView ? () => replanApi.get(eventId) : null, [eventId, canView]);
+  const res = useAsyncFor(eventId, canView ? () => replanApi.get(eventId) : null, [eventId, canView]);
   // Kept across the reload after applying (the wizard remounts on the new version). The per-group Idempotency-Keys live
   // in the open-key memory (useAttemptKey), so they survive the remount too.
   const [results, setResults] = useState<LineResult[] | null>(null);

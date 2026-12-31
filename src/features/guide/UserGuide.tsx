@@ -6,6 +6,7 @@ import { t, tn } from '@/i18n';
 import { platformAuth } from '@/auth';
 import { useMe, usePerms, useTenant, useTerm } from '@/hooks';
 import { useCanWritePlatform } from '@/features/platform/ui';
+import { moduleEnabled, useOrgEntitlements } from '@/features/platform/orgEntitlements';
 import { Badge, IconButton, Popover } from '@/components/ui';
 import { guideAboutKey, guideTitleKey, type Guide, type GuidePortal } from './guides';
 import { guidesFor, loadDone, openDialog, saveDone, screenOf } from './logic';
@@ -23,7 +24,8 @@ export function UserGuide({ portal }: { portal: GuidePortal }) {
   const isSA = portal === 'SUPER_ADMIN';
   const [tenantId, userId] = isSA ? ['platform', platformUser] : [tenant, member];
   const { guideId, menu, start, stop } = useGuide();
-  const guides = useMemo(() => guidesFor(portal, isSA ? () => canWrite : perms.has, menu), [portal, isSA, canWrite, perms, menu]);
+  const modules = useOrgEntitlements((s) => s.modules);
+  const guides = useMemo(() => guidesFor(portal, isSA ? () => canWrite : perms.has, menu, (m) => moduleEnabled(modules, m)), [portal, isSA, canWrite, perms, menu, modules]);
   const running = guides.find((g) => g.id === guideId);
   const anchor = useRef<HTMLSpanElement>(null);
 

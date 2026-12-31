@@ -35,16 +35,20 @@ export function numberLocaleOf(locale: string | null | undefined, language: stri
   if (language) return ['en', 'hi', 'mr'].includes(language) ? `${language}-IN` : language;
   return undefined;
 }
+/** How digits that are not shown are dropped: to the nearest, or always down / up (a missed target, `usePlanFormat().figure`). */
+type Rounding = 'down' | 'up';
+const ROUNDING = { near: {}, down: { roundingMode: 'floor' }, up: { roundingMode: 'ceil' } } as const;
+
 /** Money in the organization's currency; an unknown currency shows the plain number (no invented currency). */
-export function moneyFormatter(locale: string | undefined, currency: string | null): Intl.NumberFormat {
+export function moneyFormatter(locale: string | undefined, currency: string | null, round?: Rounding): Intl.NumberFormat {
   if (currency) {
     try {
-      return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 });
+      return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0, ...ROUNDING[round ?? 'near'] });
     } catch {
       /* not an ISO 4217 code */
     }
   }
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2, ...ROUNDING[round ?? 'near'] });
 }
 /** "December 2026" for a month, "14/12/2026 – 20/12/2026" for a week, the day for a day (code review M8). */
 export function periodText(kind: string | null | undefined, start: string, end: string, fmt: { date: (v: string) => string }, locale?: string): string {
@@ -65,21 +69,44 @@ export function usePlanFormat() {
   const currency = base.currency;
   const locale = numberLocaleOf(base.locale, base.language);
   return useMemo(() => {
-    const nf = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
-    const money = moneyFormatter(locale, currency);
-    const num = (v: number | null | undefined) => (v === null || v === undefined ? '—' : nf.format(v));
-    const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${nf.format(v)}%`);
+    const numbers = {
+      near: new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
+      down: new Intl.NumberFormat(locale, { maximumFractionDigits: 2, ...ROUNDING.down }),
+      up: new Intl.NumberFormat(locale, { maximumFractionDigits: 2, ...ROUNDING.up }),
+    };
+    const moneys = { near: moneyFormatter(locale, currency), down: moneyFormatter(locale, currency, 'down'), up: moneyFormatter(locale, currency, 'up') };
+    const money = moneys.near;
+    const num = (v: number | null | undefined, round: Rounding | 'near' = 'near') => (v === null || v === undefined ? '—' : numbers[round].format(v));
+    const pct = (v: number | null | undefined, round: Rounding | 'near' = 'near') => (v === null || v === undefined ? '—' : `${numbers[round].format(v)}%`);
+    /** Units as on the KPI cards (`formatFull`): km and minutes in words; a unit this web does not know: the plain number. */
+    const unit = (v: number | null | undefined, code: TargetType['unit'] | undefined, round: Rounding | 'near' = 'near'): string => {
+      if (v === null || v === undefined) return '—';
+      if (code === 'CURRENCY') return moneys[round].format(v);
+      if (code === 'PERCENT') return pct(v, round);
+      if (code === 'DISTANCE') return t('insights.fmt.km', { value: num(v, round) });
+      if (code === 'DURATION') return t('insights.fmt.minutesExact', { m: num(v, round) });
+      return num(v, round);
+    };
     const range = (from: string, to: string) => `${base.date(from)} – ${base.date(to)}`;
     return {
       ...base,
       currency,
       numberLocale: locale,
-      num,
+      num: (v: number | null | undefined) => num(v),
       money: (v: number | null | undefined) => (v === null || v === undefined ? '—' : money.format(v)),
-      pct,
+      pct: (v: number | null | undefined) => pct(v),
       /** A KPI value in the target type's unit. */
-      unit: (v: number | null | undefined, unit: TargetType['unit'] | undefined) =>
-        unit === 'CURRENCY' ? (v === null || v === undefined ? '—' : money.format(v)) : unit === 'PERCENT' ? pct(v) : num(v),
+      unit: (v: number | null | undefined, code: TargetType['unit'] | undefined) => unit(v, code),
+      /**
+       * Target, actual or gap of one row. A missed target never reads as reached (P11-B190 / P11-B191): while the actual is
+       * below the target, the actual is cut (119.996 of 120 km → 119.99 km), target and gap are rounded up.
+       */
+      figure: (k: Pick<Kpi, 'target' | 'actual' | 'gap'>, part: 'target' | 'actual' | 'gap', code: TargetType['unit'] | undefined) => {
+        const missed = typeof k.actual === 'number' && typeof k.target === 'number' && k.actual < k.target;
+        return unit(k[part], code, !missed ? 'near' : part === 'actual' ? 'down' : 'up');
+      },
+      /** Achievement: below 100 it is cut, so 99.996 is never "100%". */
+      achieved: (v: number | null | undefined) => pct(v, typeof v === 'number' && v < 100 ? 'down' : 'near'),
       /** "14 Dec – 20 Dec" style period label in the org date format. */
       range,
       /** A period in words: month name for a month, a range for a week, the day for a day. */
@@ -180,7 +207,7 @@ export function AchievementBadge({ pct, bands, testId }: { pct: number | null | 
   if (pct === null || pct === undefined) return <span className="text-ink-3">—</span>;
   return (
     <span data-testid={testId} data-tone={achievementTone(pct, bands)}>
-      <Badge tone={achievementTone(pct, bands)}>{fmt.pct(pct)}</Badge>
+      <Badge tone={achievementTone(pct, bands)}>{fmt.achieved(pct)}</Badge>
     </span>
   );
 }
@@ -250,6 +277,27 @@ export function PlannedValue({ kpi, unit }: { kpi: Pick<Kpi, 'planned' | 'planne
   );
 }
 
+/**
+ * The actual figure with what it leaves out (B4b): `hiddenPeople` — people the caller can't see here are not in it (§2.8b,
+ * GPS measures); `closedValueAvailable: false` — the period is closed but no closed figure was kept here, so it is
+ * today's (§2.7). Both said in words under the value, as on the KPI tiles.
+ */
+export function ActualValue({ kpi, unit }: { kpi: Pick<Kpi, 'target' | 'actual' | 'gap' | 'hiddenPeople' | 'closedValueAvailable'>; unit: TargetType['unit'] }) {
+  const fmt = usePlanFormat();
+  const notes = [kpi.hiddenPeople && t('insights.hiddenPeopleGps'), kpi.closedValueAvailable === false && t('p11.target.liveOnly')].filter((x): x is string => Boolean(x));
+  if (!notes.length) return <>{fmt.figure(kpi, 'actual', unit)}</>;
+  return (
+    <span className="inline-flex flex-col items-end" data-testid="actual-notes">
+      <span>{fmt.figure(kpi, 'actual', unit)}</span>
+      {notes.map((n) => (
+        <span key={n} className="text-xs font-normal text-ink-3">
+          {n}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** Target / Planned / Actual / Gap / Achievement cells of one KPI row. */
 export function KpiCells({ kpi, unit }: { kpi: Kpi; unit: TargetType['unit'] }) {
   const fmt = usePlanFormat();
@@ -258,7 +306,7 @@ export function KpiCells({ kpi, unit }: { kpi: Kpi; unit: TargetType['unit'] }) 
       {(['target', 'planned', 'actual', 'gap'] as const).map((k) => (
         <div key={k}>
           <dt className="text-xs text-ink-3">{t(`p8.kpi.${k}` as MessageKey)}</dt>
-          <dd className="font-medium text-ink-1">{k === 'planned' ? <PlannedValue kpi={kpi} unit={unit} /> : fmt.unit(kpi[k], unit)}</dd>
+          <dd className="font-medium text-ink-1">{k === 'planned' ? <PlannedValue kpi={kpi} unit={unit} /> : k === 'actual' ? <ActualValue kpi={kpi} unit={unit} /> : fmt.figure(kpi, k, unit)}</dd>
         </div>
       ))}
       <div>

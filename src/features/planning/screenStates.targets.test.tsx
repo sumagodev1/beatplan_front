@@ -3,7 +3,7 @@
  * empty, error (with retry) and permission-denied states.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { t } from '@/i18n';
 import { invalidateStudio } from '@/features/studio/hooks';
 import { useSession } from '@/store/session';
@@ -17,6 +17,7 @@ vi.mock('@/features/hierarchy/api', async (orig) => (await import('./screenState
 vi.mock('@/features/platform/api', async (orig) => (await import('./screenStates.helpers')).mockPlatformApi(await orig()));
 
 const { default: TargetsPage, MyTargetsPage } = await import('./Targets');
+const { moneyFormatter } = await import('./ui');
 
 const LOADING = () => t('common.loading');
 const RETRY = () => t('common.retry');
@@ -169,5 +170,35 @@ describe('My targets', () => {
     show();
     const why = await screen.findAllByTestId('achievement-not-known');
     expect(why.map((x) => x.textContent)).toEqual([`—${t('p11.target.notOpen')}`, `—${t('insights.hiddenOnly')}`, `—${t('insights.targetPartial')}`, `—${t('insights.buildingValue')}`]);
+  });
+
+  it('km and minutes in words; an actual below its target is never rounded up to it (P11-B191)', async () => {
+    grant('target.record.view');
+    const type = (code: string, unit: string) => ({ code, labels: { en: code }, unit, aggregation: 'SUM', kpiKey: null });
+    const row = (code: string, unit: string, target: number, actual: number, gap: number, achievementPct: number) => ({ typeCode: code, type: type(code, unit), target, planned: null, actual, gap, achievementPct });
+    api.targetsAchievement.mockResolvedValue({
+      ...emptyAchievement(),
+      items: [
+        row('KM', 'DISTANCE', 120, 119.996, 0.004, 99.996),
+        row('MIN', 'DURATION', 480, 455.5, 24.5, 94.9),
+        row('PCT', 'PERCENT', 100, 99.996, 0.004, 99.996),
+        row('MONEY', 'CURRENCY', 1000, 999.6, 0.4, 99.96),
+        row('DONE', 'DISTANCE', 120, 120.006, -0.006, 100.005),
+      ],
+    });
+    show();
+    await screen.findByText('119.99 km');
+    const cells = (code: string) => within(screen.getByText(code).closest('tr')!).getAllByRole('cell').map((c) => c.textContent);
+    expect(cells('KM')).toEqual(expect.arrayContaining(['120 km', '119.99 km', '0.01 km', '99.99%']));
+    expect(cells('MIN')).toEqual(expect.arrayContaining(['480 min', '455.5 min', '24.5 min']));
+    expect(cells('PCT')).toEqual(expect.arrayContaining(['100%', '99.99%', '0.01%']));
+    // no currency known here: the plain number
+    expect(cells('MONEY')).toEqual(expect.arrayContaining(['1,000', '999.6', '0.4']));
+    // money is written without decimals: a missed amount is cut, never "₹1,000"
+    expect(moneyFormatter('en-IN', 'INR', 'down').format(999.6)).toBe('₹999');
+    expect(moneyFormatter('en-IN', 'INR', 'up').format(0.4)).toBe('₹1');
+    expect(moneyFormatter('en-IN', 'INR').format(999.6)).toBe('₹1,000');
+    // reached: rounded as always
+    expect(cells('DONE')).toEqual(expect.arrayContaining(['120.01 km', '100.01%']));
   });
 });

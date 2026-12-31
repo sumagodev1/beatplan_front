@@ -5,7 +5,7 @@
  */
 import { backendSrcPath, requireBackendFile } from '@/test/contractSpec';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hasMessage, setTermVars, t } from '@/i18n';
 import { buildTerminology, DEFAULT_TERMINOLOGY } from '@/lib/terminology';
@@ -14,6 +14,11 @@ import { ATTENDANCE_FLAGS, codeWord, SERVER_FLAGS, VISIT_FLAGS } from './ui';
 /** Upper-case literals on a backend line about flags that are not flags: day source, approval outcomes, the
  * FLAG / BLOCK policy actions and the FLAGGED status. */
 const NOT_FLAGS = new Set(['CORRECTION', 'REJECTED', 'RETURNED', 'FLAG', 'BLOCK', 'FLAGGED']);
+/** Single places (file, value) where another code stands on a line about flags. Everywhere else the value still counts. */
+const NOT_A_FLAG_AT = [
+  // the category of a visit's state, beside the flag UNPLANNED_REJECTED (P11-C78)
+  { file: 'insights/facts/day-visits.ts', value: 'OPEN' },
+];
 
 function filesOf(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
@@ -52,11 +57,14 @@ describe('review flags read as words', () => {
   requireBackendFile(existsSync(src), src, 'backend flags');
   it.skipIf(!existsSync(src))('every flag the backend writes is known to the web', () => {
     const found = new Set<string>();
-    for (const file of filesOf(src))
+    for (const file of filesOf(src)) {
+      const here = relative(src, file).split(sep).join('/');
+      const other = (value: string) => NOT_FLAGS.has(value) || NOT_A_FLAG_AT.some((x) => x.file === here && x.value === value);
       for (const line of readFileSync(file, 'utf8').split('\n')) {
         if (!/flags?\b/i.test(line) || /^\s*(\*|\/\/)/.test(line)) continue;
-        for (const m of line.matchAll(/'([A-Z][A-Z_]{3,})'/g)) if (!NOT_FLAGS.has(m[1])) found.add(m[1]);
+        for (const m of line.matchAll(/'([A-Z][A-Z_]{3,})'/g)) if (!other(m[1])) found.add(m[1]);
       }
+    }
     expect(found.size).toBeGreaterThan(20);
     expect([...found].filter((f) => !SERVER_FLAGS.includes(f)).sort()).toEqual([]);
   });

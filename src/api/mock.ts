@@ -80,6 +80,12 @@ export interface MockServer {
    * INTERNAL_ERROR, `details.reason: SERVER_BUSY`, `Retry-After` (beatplan_back P11-K13). 0 removes it.
    */
   busy(method: HttpMethod, path: string, times: number, retryAfterSeconds?: number): void;
+  /**
+   * Tests only: answer the next `times` requests `method path` (exact path, no query) as the server's gate for cards,
+   * `/kpis`, calendar and map does when too much runs at once (P11-K81) — 429 RATE_LIMITED `{ reason: 'TOO_MANY_RUNNING',
+   * scope, max, retryAfterSeconds }` with the same `Retry-After`. Counted in `busyKeys` too. 0 removes it.
+   */
+  tooManyRunning(method: HttpMethod, path: string, times: number, opts?: { scope?: 'PERSON' | 'SERVER'; retryAfterSeconds?: number }): void;
   /** Tests only: the Idempotency-Key of every request answered busy (newest last). */
   readonly busyKeys: readonly (string | null)[];
   /**
@@ -133,7 +139,9 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
 
   let gates: Promise<unknown>[] = [];
   const faults = new Map<string, unknown>();
-  const busy = new Map<string, { times: number; after: number }>();
+  const busy = new Map<string, { times: number; after: number; running?: 'PERSON' | 'SERVER' }>();
+  /** P11-K81: `CARD_RUNS_PER_PERSON` and `CARD_RUNS_MAX` of the server's defaults. */
+  const CARD_RUNS = { PERSON: 4, SERVER: 8 } as const;
   const busyKeys: (string | null)[] = [];
   const log: string[] = [];
   const server: MockServer = {
@@ -141,6 +149,10 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
     busyKeys,
     busy(method, path, times, retryAfterSeconds = 2) {
       if (times > 0) busy.set(`${method} ${path}`, { times, after: retryAfterSeconds });
+      else busy.delete(`${method} ${path}`);
+    },
+    tooManyRunning(method, path, times, o = {}) {
+      if (times > 0) busy.set(`${method} ${path}`, { times, after: o.retryAfterSeconds ?? 1, running: o.scope ?? 'PERSON' });
       else busy.delete(`${method} ${path}`);
     },
     fault(method, path, body) {
@@ -184,6 +196,10 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
       if (b) {
         if (--b.times <= 0) busy.delete(`${method} ${path}`);
         busyKeys.push(headers.get('Idempotency-Key'));
+        if (b.running) {
+          const details = { reason: 'TOO_MANY_RUNNING', scope: b.running, max: CARD_RUNS[b.running], retryAfterSeconds: b.after };
+          return json(429, fail('RATE_LIMITED', 'Too many figures are being calculated. Please wait a moment', { details, retryable: true, requestId }), requestId, { 'Retry-After': String(b.after) });
+        }
         const env = fail('INTERNAL_ERROR', 'The server is busy. Please try again in a moment.', { details: { reason: 'SERVER_BUSY', retryAfterSeconds: b.after }, retryable: true, requestId });
         return new Response(JSON.stringify(env), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId, 'Retry-After': String(b.after) } });
       }
@@ -210,8 +226,11 @@ export function createMockServer(opts: { baseUrl?: string; latencyMs?: number } 
       const planned = outcomes.get(`${method} ${path}`);
       if (planned && --planned.times <= 0) outcomes.delete(`${method} ${path}`);
 
-      for (const r of routes) {
-        if (r.method !== method) continue;
+      // A fixed segment wins over a parameter (`/reports/exports` before `/reports/:code`), as on the server: the
+      // features install their routes in whatever order their modules load, so the order must not decide.
+      const matching = routes.filter((r) => r.method === method && r.pattern.test(path));
+      const fewest = Math.min(...matching.map((r) => r.keys.length));
+      for (const r of matching.filter((x) => x.keys.length === fewest)) {
         const m = r.pattern.exec(path);
         if (!m) continue;
         const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));

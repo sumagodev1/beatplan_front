@@ -289,6 +289,9 @@ function enumOf(schema: z.ZodType | undefined, el = false): string[] | null {
   for (let i = 0; cur?._def && i < 12; i++) {
     const d = cur._def as { type?: string; innerType?: unknown; in?: unknown; element?: unknown; entries?: Record<string, string> };
     if (d.type === 'enum') return Object.values(d.entries ?? {}).map(String);
+    // openCode: takes every code, and names the ones this web has words for
+    const known = (cur as unknown as z.ZodType).meta?.()?.known;
+    if (Array.isArray(known)) return known.map(String);
     if (d.type === 'array') {
       if (el) return null;
       cur = d.element as typeof cur;
@@ -345,6 +348,17 @@ const hasPath = (method: string, path: string) => Boolean(doc.paths[`/api/v1${pa
 /** Landed: any component (or, for a module without components, any path) is on the server. */
 const landed = (m: Module) => (m.pairs.length ? m.pairs.some(([n]) => Boolean(all[n])) : m.calls.some(([mt, p]) => hasPath(mt, p)));
 
+/**
+ * Fields added in Phase 11 that a server of before does not send: the visits pages must open there too (P11-K75), so the
+ * web reads them as "not moved" / "not counted". Exactly these places; everywhere else a required field stays required.
+ */
+const READ_FROM_OLDER_SERVERS = new Set(['VisitRow.moved', 'VisitDetail.moved', 'VisitSummary.rejected']);
+/**
+ * Codes the web has words for before every server sends them (B6b, joint8): the web goes live first. Exactly these; any
+ * other difference stays red, and so does a server that sends the code while the web doesn't know it.
+ */
+const KNOWN_BEFORE_THE_SERVER: Record<string, string[]> = { 'LocationAccessAuditRow.kind': ['FORM_ANSWER'] };
+
 describe.skipIf(!available)('Phase 9 web ↔ backend contract (docs/openapi.json, landed modules)', () => {
   it('reports which Phase 9 modules have landed', () => {
     // Informational: a module joins the strict checks below as soon as the backend publishes it.
@@ -364,7 +378,7 @@ describe.skipIf(!available)('Phase 9 web ↔ backend contract (docs/openapi.json
           const required = (s.required ?? []).filter((k) => !deref(s.properties?.[k] ?? {}).nullable && !(s.properties?.[k] && Object.keys(s.properties[k]).length === 0));
           const shape = shapeOf(schema);
           const lenient = new Set(['customData', 'flags', 'history']);
-          expect(required.filter((k) => !lenient.has(k) && shape[k]?.safeParse(undefined).success)).toEqual([]);
+          expect(required.filter((k) => !lenient.has(k) && !READ_FROM_OLDER_SERVERS.has(`${name}.${k}`) && shape[k]?.safeParse(undefined).success)).toEqual([]);
         });
         it.each(m.pairs)('%s: every enum the web declares has exactly the server values (and a server enum is an enum on the web)', (name, schema) => {
           const props = deref(all[name]).properties ?? {};
@@ -372,7 +386,8 @@ describe.skipIf(!available)('Phase 9 web ↔ backend contract (docs/openapi.json
           const diffs: string[] = [];
           for (const [k, raw] of Object.entries(props)) {
             const server = serverEnumOf(raw);
-            const web = enumOf(shape[k]);
+            const early = KNOWN_BEFORE_THE_SERVER[`${name}.${k}`] ?? [];
+            const web = enumOf(shape[k])?.filter((x) => !early.includes(x) || !server || server.includes(x)) ?? null;
             if (!server && !web) continue;
             if (!server || !web || [...server].sort().join() !== [...web].sort().join()) diffs.push(`${k}: server ${JSON.stringify(server)} web ${JSON.stringify(web)}`);
           }

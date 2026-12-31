@@ -106,8 +106,9 @@ export const ORG_ROUTES: ScreenRoute[] = [
   { path: 'expenses/policies', title: 'p9.nav.expensePolicies', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.ExpensePoliciesPage }))), navKey: 'org-expense-policies', live: true },
   { path: 'approvals', title: 'route.org.approvals', Component: lazyRetry(() => import('@/portals/org/Approvals')), navKey: 'org-approvals', live: true },
   { path: 'approvals/delegations', title: 'route.org.approvals.delegations', Component: lazyRetry(() => import('@/portals/org/ApprovalDelegations')), navKey: 'org-approval-delegations', live: true },
-  { path: 'reports', title: 'route.org.reports', Component: lazyRetry(() => import('@/portals/org/Reports')), navKey: 'org-reports' },
-  { path: 'reports/view/:reportCode', title: 'route.org.reports.view.reportCode', Component: lazyRetry(() => import('@/portals/org/ReportView')), navKey: 'org-reports' },
+  // Phase 11 W5: the standard reports from the server (B6a)
+  { path: 'reports', title: 'route.org.reports', Component: lazyRetry(() => import('@/features/insights/reports/pages').then((m) => ({ default: m.OrgReportsPage }))), navKey: 'org-reports', live: true },
+  { path: 'reports/view/:reportCode', title: 'route.org.reports.view.reportCode', Component: lazyRetry(() => import('@/features/insights/reports/pages').then((m) => ({ default: m.OrgReportViewPage }))), navKey: 'org-reports', live: true },
   { path: 'reports/builder', title: 'route.org.reports.builder', Component: lazyRetry(() => import('@/portals/org/ReportBuilder')), navKey: 'org-builder' },
   // Phase 11 §9 (v2.1): every menu entry the server sends has its route from the start, with its navKey; until its
   // module lands it shows NotAvailableYet in live and mock mode (`npm run check:release` fails while one is left).
@@ -154,7 +155,8 @@ export const MANAGER_ROUTES: ScreenRoute[] = [
   { path: 'notifications', title: 'route.org.notifications', Component: lazyRetry(() => import('@/features/fieldwork/pages').then((m) => ({ default: m.NotificationCentrePage }))), open: true, live: true },
   { path: 'performance', title: 'route.mgr.performance', Component: lazyRetry(() => import('@/portals/manager/Performance')), live: true },
   { path: 'approvals', title: 'route.mgr.approvals', Component: lazyRetry(() => import('@/portals/manager/Approvals')), live: true },
-  { path: 'reports', title: 'route.mgr.reports', Component: lazyRetry(() => import('@/portals/manager/Reports')) },
+  { path: 'reports', title: 'route.mgr.reports', Component: lazyRetry(() => import('@/features/insights/reports/pages').then((m) => ({ default: m.TeamReportsPage }))), live: true },
+  { path: 'reports/view/:reportCode', title: 'route.org.reports.view.reportCode', Component: lazyRetry(() => import('@/features/insights/reports/pages').then((m) => ({ default: m.TeamReportViewPage }))), live: true },
   { path: 'calendar', title: 'insights.nav.teamCalendar', Component: lazyRetry(() => import('@/features/insights/calendar/CalendarPage').then((m) => ({ default: m.TeamCalendarPage }))), navKey: 'mgr-calendar', live: true },
   { path: 'map', title: 'insights.nav.teamMap', Component: lazyRetry(() => import('@/features/insights/calendar/MapPage').then((m) => ({ default: m.TeamMapPage }))), navKey: 'mgr-map', live: true },
   { path: 'profile', title: 'route.mgr.profile', Component: lazyRetry(() => import('@/portals/employee/Profile')), live: true },

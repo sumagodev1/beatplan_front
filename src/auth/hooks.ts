@@ -44,6 +44,9 @@ export function useAsync<T>(fn: (() => Promise<T>) | null, deps: unknown[]): Asy
   useEffect(() => {
     const run = fnRef.current;
     if (!run) {
+      // Nothing to ask for this choice: neither an error of before nor an answer still on its way belongs to it.
+      seq.current++;
+      setError(null);
       setLoading(false);
       return;
     }
@@ -69,6 +72,17 @@ export function useAsync<T>(fn: (() => Promise<T>) | null, deps: unknown[]): Asy
   // result: every loaded list and record on the page loads again.
   useEffect(() => onSaveEvent((e) => (e.kind === 'ALREADY_SAVED' || e.kind === 'RELOAD' ? reload() : undefined)), [reload]);
   return { data, error, loading, reload };
+}
+
+/**
+ * `useAsync` for an answer that a button acts on: it counts only for the question it was asked with (`ask`: the chosen
+ * week, person, organization …). `useAsync` keeps the answer of before while the next one loads and when it fails; next
+ * to a new choice that would close, publish or save something else than what is chosen. Here `data` is then undefined:
+ * the screen shows its loading or error state and no button.
+ */
+export function useAsyncFor<T>(ask: string, fn: (() => Promise<T>) | null, deps: unknown[] = [ask]): AsyncState<T> {
+  const res = useAsync(fn ? () => fn().then((data) => ({ ask, data })) : null, deps);
+  return { ...res, data: res.data?.ask === ask ? res.data.data : undefined };
 }
 
 /**

@@ -674,6 +674,11 @@ function leaveHalvesOn(l: Pick<MLeave, 'fromDate' | 'toDate' | 'fromHalf' | 'toH
   const morningOnly = date === l.toDate && l.toHalf === 'FIRST';
   return { morning: amount >= 1 || !afternoonOnly || morningOnly, afternoon: amount >= 1 || !morningOnly || afternoonOnly };
 }
+/** B4b: the half of an approved half-day leave on that day (day rows `leavePart`); null for none or a whole day. */
+function halfOf(t: TField, userId: string, date: string): 'MORNING' | 'AFTERNOON' | null {
+  const p = leavePartOn(t, userId, date);
+  return p === 'MORNING' || p === 'AFTERNOON' ? p : null;
+}
 function leavePartOn(t: TField, userId: string, date: string): 'FULL' | 'MORNING' | 'AFTERNOON' | null {
   let morning = false;
   let afternoon = false;
@@ -694,9 +699,13 @@ function leavePartOn(t: TField, userId: string, date: string): 'FULL' | 'MORNING
  * leave) or `workedOnOffDay` instead. present / late / earlyExit / halfDay / onDuty count status kinds as before.
  * Phase 11 §13.B0 (server `leaveDayOf`): `leaveDays` adds 1 for a leave day without work, 0.5 when that day's leave
  * is a half day, and `halfDayLeaveNotWorked` counts those halves.
+ * B4b (P11-B94, §2.9): `absentDays` counts absence in days — an ABSENT day 1, or 0.5 with an approved half-day leave (the
+ * other 0.5 in `leaveDays`); a half-day leave without work adds 0.5. A day closed ABSENT counts only in `absent`, also
+ * when it was worked (never in present, late, early exit, half day or on duty); an ABSENT row on a day that is no working
+ * day of the person is in no total.
  */
 function attendanceTotals(t: TField, userId: string, days: MDay[]) {
-  const tot = { present: 0, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 0, holiday: 0, onDuty: 0, workedMinutes: 0, attended: 0, halfDayLeave: 0, workedOnOffDay: 0, leaveDays: 0, halfDayLeaveNotWorked: 0 };
+  const tot = { present: 0, absent: 0, late: 0, earlyExit: 0, halfDay: 0, leave: 0, weeklyOff: 0, holiday: 0, onDuty: 0, workedMinutes: 0, attended: 0, halfDayLeave: 0, workedOnOffDay: 0, leaveDays: 0, halfDayLeaveNotWorked: 0, absentDays: 0 };
   const work: Record<string, 'present' | 'late' | 'earlyExit' | 'halfDay' | 'onDuty'> = { PRESENT: 'present', LATE: 'late', EARLY_EXIT: 'earlyExit', HALF_DAY: 'halfDay', ON_DUTY: 'onDuty' };
   const off: Record<string, 'absent' | 'leave' | 'weeklyOff' | 'holiday'> = { ABSENT: 'absent', LEAVE: 'leave', WEEKLY_OFF: 'weeklyOff', HOLIDAY: 'holiday' };
   const halfLeave = (date: string) => {
@@ -707,6 +716,14 @@ function attendanceTotals(t: TField, userId: string, days: MDay[]) {
     tot.workedMinutes += d.workedMinutes ?? 0;
     const primary = d.statusCode;
     if (!primary) continue;
+    if (primary === 'ABSENT') {
+      if (isoDow(d.date) === 7) continue;
+      const half = halfLeave(d.date);
+      tot.absent++;
+      tot.absentDays += half ? 0.5 : 1;
+      if (half) tot.leaveDays += 0.5;
+      continue;
+    }
     const kinds = new Set([primary, ...d.statusCodes]);
     for (const k of kinds) if (work[k]) tot[work[k]]++;
     const worked = Boolean(d.checkInAt) || d.source === 'CORRECTION' || !off[primary];
@@ -715,12 +732,14 @@ function attendanceTotals(t: TField, userId: string, days: MDay[]) {
       if (primary === 'LEAVE') {
         const amount = halfLeave(d.date) ? 0.5 : 1;
         tot.leaveDays += amount;
-        if (amount < 1) tot.halfDayLeaveNotWorked++;
+        if (amount < 1) {
+          tot.halfDayLeaveNotWorked++;
+          tot.absentDays += 0.5;
+        }
       }
       continue;
     }
-    if (primary === 'ABSENT') tot.absent++;
-    else tot.attended++;
+    tot.attended++;
     if (kinds.has('LEAVE') && halfLeave(d.date)) tot.halfDayLeave++;
     else if (kinds.has('LEAVE') || kinds.has('WEEKLY_OFF') || kinds.has('HOLIDAY')) tot.workedOnOffDay++;
   }
@@ -2029,6 +2048,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
             flags: d?.flags ?? [],
             correctionPending: pendingCorr(c.t, u.id, date),
             leaveTypeCode: d?.leaveTypeCode ?? null,
+            leavePart: halfOf(c.t, u.id, date),
             fieldWorkStartedAt: d ? fieldWorkOf(d) : null,
           };
         })
@@ -2367,6 +2387,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
         flags: d?.flags ?? [],
         correctionPending: pendingCorr(c.t, c.userId, date),
         leaveTypeCode: d?.leaveTypeCode ?? null,
+        leavePart: halfOf(c.t, c.userId, date),
         nonWorking: !d && weekday === 0 ? { kind: 'WEEKLY_OFF', label: null } : null,
         shift: weekday === 0 ? null : { code: 'GENERAL', start: '09:30', end: '18:30', graceMinutes: 15 },
         expectedStart: orgLocalToInstant(date, '09:30'),
@@ -3314,7 +3335,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   const visitRow = (c: Caller, v: MVisit) => {
     const cu = customerOf(c.tenantId, v.customerId);
     const st = VISIT_STATES[v.status] ?? { labels: { en: v.status }, category: 'OPEN' };
-    const item = v.planItemId ? planCarries(c.tenantId).items?.find((i) => i.id === v.planItemId) : undefined;
+    const plan = planCarries(c.tenantId);
+    const item = v.planItemId ? plan.items?.find((i) => i.id === v.planItemId) : undefined;
     return {
       id: v.id,
       date: v.date,
@@ -3329,6 +3351,8 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       statusLabels: st.labels,
       statusCategory: st.category,
       source: v.source,
+      // P11-K75: the visit's plan item was moved to another day — listed, not counted
+      moved: Boolean(v.planItemId && plan.carries?.some((r) => r.itemId === v.planItemId)),
       checkInAt: v.checkInAt,
       checkOutAt: v.checkOutAt,
       completedAt: v.status === 'COMPLETED' ? v.checkOutAt : null,
@@ -3407,7 +3431,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       inProgress: n((v) => v.status === 'IN_PROGRESS'),
       missed: n((v) => v.status === 'MISSED'),
       pending: n((v) => v.status === 'OPEN'),
-      unplanned: n((v) => v.source === 'UNPLANNED'),
+      // P11-K75: a rejected unplanned visit is in no other count
+      unplanned: n((v) => v.source === 'UNPLANNED' && !v.flags.includes('UNPLANNED_REJECTED')),
+      rejected: n((v) => v.source === 'UNPLANNED' && v.flags.includes('UNPLANNED_REJECTED')),
       productive: n((v) => v.productive === true),
       outOfRadius: n((v) => v.flags.includes('OUT_OF_RADIUS')),
       evidenceMissing: n((v) => v.flags.includes('EVIDENCE_MISSING') || v.flags.includes('EVIDENCE_PENDING_UPLOAD')),

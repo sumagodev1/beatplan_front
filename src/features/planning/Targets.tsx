@@ -62,6 +62,8 @@ export default function TargetsPage() {
   // a notice names its period only: one that is not a month is looked for among the weeks
   const missing = !params.get('kind') && params.get('period') && asked.data && !asked.data.some((x) => x.id === params.get('period'));
   const weeks = usePeriods('WEEK', Boolean(p.targetView && missing));
+  // until the weeks are known it is not known whether there is such a period
+  const weeksAsked = Boolean(missing) && !weeks.data;
   const isWeek = Boolean(missing && weeks.data?.some((x) => x.id === params.get('period')));
   const kind: TargetKind = isWeek ? 'WEEK' : askedKind;
   const periods = isWeek ? weeks : asked;
@@ -85,7 +87,9 @@ export default function TargetsPage() {
       <PageHeader icon={Target} title={t('p8.targets.title')} description={t('p8.targets.subtitle')} />
       {periods.error && !periods.data ? (
         <ErrorState error={periods.error} onRetry={periods.reload} />
-      ) : !periods.data ? (
+      ) : weeksAsked && weeks.error ? (
+        <ErrorState error={weeks.error} onRetry={weeks.reload} />
+      ) : !periods.data || weeksAsked ? (
         <LoadingState />
       ) : (
         <>

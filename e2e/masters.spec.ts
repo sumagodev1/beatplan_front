@@ -101,12 +101,16 @@ test.describe('Terminology', () => {
     await expect(page.getByRole('heading', { name: 'Terminology' })).toBeVisible();
     expect(await axeScan(page)).toEqual([]);
     await page.getByTestId('tm-task-en').fill('Job');
+    await expect(page.getByTestId('tm-task-mr')).toHaveAttribute('placeholder', 'Job');
     await page.getByTestId('tm-task-hi').fill('काम');
     await page.getByTestId('tm-save').click();
     await confirm(page.getByRole('dialog', { name: 'Save terminology' }), 'Save');
     await page.reload();
     await expectScreenReady(page);
     await expect(page.getByTestId('tm-task-en')).toHaveValue('Job');
+    // the Marathi field stayed empty; its grey text is the word people see
+    await expect(page.getByTestId('tm-task-mr')).toHaveValue('');
+    await expect(page.getByTestId('tm-task-mr')).toHaveAttribute('placeholder', 'Job');
     await page.getByTestId('tm-row-task').getByRole('button', { name: /Use default/ }).click();
     await page.getByTestId('tm-save').click();
     await confirm(page.getByRole('dialog', { name: 'Save terminology' }), 'Save');

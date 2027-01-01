@@ -46,6 +46,17 @@ export const TERM_LABELS: Record<TermKey, string> = {
   taxId: 'Tax ID (customer field)',
 };
 
+type Words = { en?: string | null; hi?: string | null; mr?: string | null } | null | undefined;
+
+/**
+ * The word the screens show for a term, in the server's order (PHASE6_CONTRACT §11.9.2, P11-B225): the organization's
+ * own word in the language, its English word, the platform's word in the language, the platform's English word, the
+ * key. An empty text is no word.
+ */
+export function wordOf(own: Words, platform: Words, lang: 'en' | 'hi' | 'mr', key: string): string {
+  return [own?.[lang], own?.en, platform?.[lang], platform?.en].map((w) => w?.trim()).find(Boolean) ?? key;
+}
+
 /** Merge blueprint terminology over defaults, deriving plurals/compounds that the blueprint left out. */
 export function buildTerminology(partial: Partial<Terminology>): Terminology {
   const t: Terminology = { ...DEFAULT_TERMINOLOGY, ...partial };

@@ -78,6 +78,11 @@ test('organization setup: the guide opens each tab and marks it done at the end'
   await expect(page).toHaveURL(/tab=calendar/);
   await next(page);
   await atStep(page, 'modules', '[data-tab="modules"]');
+  // The last step leaves the settings for the page of the organization's words
+  await next(page);
+  await atStep(page, 'words', '[data-testid^="tm-group-"]');
+  await expect(page).toHaveURL(/\/org\/studio\/terminology/);
+  await expect(card(page)).toContainText('A word you write only in English is used in Hindi and Marathi too.');
   await next(page);
   await expect(card(page)).toHaveCount(0);
   await expect(page.getByTestId('guide-button')).toBeFocused();

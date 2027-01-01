@@ -240,14 +240,15 @@ export function SearchInput({ value, onChange, placeholder = 'Search…', classN
 }
 
 /** Multi-select with chips and a filterable dropdown. */
-export function MultiSelect({ options, value, onChange, placeholder = 'Select…', className, maxChips = 4, 'aria-label': ariaLabel }: { options: SelectOption[]; value: string[]; onChange: (v: string[]) => void; placeholder?: string; className?: string; maxChips?: number; /** Names the open list where no Field with a text label is around it. */ 'aria-label'?: string }) {
+export function MultiSelect({ options, value, onChange, placeholder = 'Select…', className, maxChips = 4, 'aria-label': ariaLabel }: { options: SelectOption[]; value: string[]; onChange: (v: string[]) => void; placeholder?: string; className?: string; maxChips?: number; /** Names the button and the open list where no Field with a text label is around it. */ 'aria-label'?: string }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
-  const fieldLabel = useContext(FieldContext)?.label;
-  const listName = ariaLabel ?? fieldLabel ?? placeholder;
+  const field = useContext(FieldContext);
+  const label = ariaLabel ?? field?.label;
+  const listName = label ?? placeholder;
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => {
@@ -258,6 +259,8 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
   }, [open]);
   const selected = options.filter((o) => value.includes(o.value));
   const filtered = options.filter((o) => o.label.toLowerCase().includes(q.toLowerCase()));
+  // the button says what it is for and what is chosen; without a label its own text is the name
+  const buttonName = label ? `${label}: ${selected.length ? selected.map((o) => o.label).join(', ') : placeholder}` : undefined;
   const toggle = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
   return (
     <div
@@ -277,6 +280,8 @@ export function MultiSelect({ options, value, onChange, placeholder = 'Select…
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={id}
+        aria-label={buttonName}
+        aria-describedby={field?.describedBy}
         onClick={() => setOpen((o) => !o)}
         className={cn(control, 'flex min-h-9 flex-wrap items-center gap-1 py-1 pr-8 text-left')}
       >

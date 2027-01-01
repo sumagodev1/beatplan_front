@@ -23,7 +23,7 @@ function show(mode: 'NEW' | 'SHARE', shareRoles: () => Promise<typeof ROLES>, vi
 const byRole = () => screen.getByRole('radio', { name: t('insights.views.someRoles') });
 const save = () => fireEvent.click(screen.getByTestId('view-save'));
 const choose = async (name: string) => {
-  fireEvent.click(await screen.findByRole('button', { name: t('insights.builder.choose') }));
+  fireEvent.click(await screen.findByRole('button', { name: `${t('insights.views.roles')}: ${t('insights.builder.choose')}` }));
   expect(await screen.findByRole('listbox', { name: t('insights.views.roles') })).toBeInTheDocument();
   fireEvent.click(await screen.findByRole('option', { name }));
 };
@@ -92,7 +92,7 @@ it('the list failed for a view with roles: they stay as they are, also when save
     {},
   );
   expect(await screen.findByTestId('view-roles-stay')).toHaveTextContent(t('insights.views.rolesStay'));
-  expect(screen.queryByRole('button', { name: t('insights.builder.choose') })).toBeNull();
+  expect(screen.queryByRole('button', { name: `${t('insights.views.roles')}: ${t('insights.builder.choose')}` })).toBeNull();
   save();
   await waitFor(() => expect(onSave).toHaveBeenCalledWith({ name: 'Sales', share: { visibility: 'SHARED', roleIds: ['r1', 'old'] } }));
 });

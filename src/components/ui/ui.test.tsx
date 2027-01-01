@@ -237,4 +237,16 @@ describe('MultiSelect', () => {
     expect(button).toHaveAttribute('aria-expanded', 'true');
     expect(within(screen.getByRole('listbox', { name })).getAllByRole('option')).toHaveLength(1);
   });
+  it.each([
+    ['the field and that nothing is chosen', 'Areas', [], 'Areas: Choose'],
+    ['the field and what is chosen', 'Areas', ['a'], 'Areas: North'],
+    ['its own text without a field', undefined, [], 'Choose'],
+  ])('the button says %s', (_n, field, value, name) => {
+    render(
+      <Field label={field} hint="Where the person works">
+        <MultiSelect options={options} value={value} onChange={() => {}} placeholder="Choose" />
+      </Field>,
+    );
+    expect(screen.getByRole('button', { name })).toHaveAccessibleDescription('Where the person works');
+  });
 });

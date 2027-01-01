@@ -7,6 +7,32 @@ const sticksOut = (page: Page) =>
   page.evaluate(() => (document.documentElement.scrollWidth <= window.innerWidth ? [] : Array.from(document.querySelectorAll('main *')).filter((x) => x.getBoundingClientRect().right > window.innerWidth + 1).map((x) => `${x.tagName} ${x.className} in ${x.closest('[data-widget]')?.getAttribute('data-widget')}`).slice(0, 6)));
 const noSidewaysScroll = (page: Page) => expect.poll(() => sticksOut(page)).toEqual([]);
 
+// words only for screen readers are placed absolutely: without a place of its own, the scrolling part let them lengthen the window
+for (const [portal, home] of [['ORG', '/org'], ['MANAGER', '/mgr'], ['EMPLOYEE', '/me']] as const)
+  for (const size of [{ width: 1280, height: 900 }, { width: 375, height: 812 }])
+    test(`${portal} at ${size.width}: the page ends with its last card, the window itself does not scroll`, async ({ page }, info) => {
+      test.skip(info.project.name !== 'desktop', 'sets its own window size');
+      await page.setViewportSize(size);
+      await actAs(page, portal);
+      await page.goto(home);
+      await expectScreenReady(page);
+      await expect(page.locator('[data-widget]').last()).toBeAttached();
+      // the manager of the sample data has no target of their own unit, so their card has no such words
+      if (portal === 'ORG') await expect(page.locator('[data-widget="target_achievement"] .sr-only').first()).toBeAttached();
+      expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+      const box = (await page.locator('#main').boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, 500);
+      await expect
+        .poll(async () => {
+          await page.mouse.wheel(0, 2000);
+          return page.locator('#main').evaluate((m) => m.scrollHeight - m.clientHeight - m.scrollTop);
+        })
+        .toBeLessThanOrEqual(1);
+      await page.mouse.wheel(0, 2000);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await expect(page.locator('[data-widget]').last()).toBeInViewport();
+    });
+
 test('both cards: values in words and a table, settings of a card, small and large, axe-clean', async ({ page }, info) => {
   const errors = trackErrors(page);
   await actAs(page, 'ORG');

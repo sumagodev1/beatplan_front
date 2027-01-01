@@ -22,7 +22,7 @@ import type { ReactNode } from 'react';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui';
-import { changeView, formatBase, formatFull, formatTile, reasonText } from './kpiFormat';
+import { changeView, formatBase, formatFullValue, formatTile, formatValue, reasonText } from './kpiFormat';
 import type { KpiLevel, KpiValue, OmitReason } from './types';
 import { useInsightFormat } from './useInsightFormat';
 
@@ -75,10 +75,10 @@ export function KpiTile({ value: kv, omitted, loading, currency, className }: Kp
       <div className="mt-1 flex flex-wrap items-baseline gap-x-2">
         {/* proportional figures on a standalone value (dataviz); the full figure for screen readers */}
         <span className="text-2xl leading-8 font-semibold tracking-tight text-ink" aria-hidden>
-          {formatTile(kv.value, kv.unit, currency)}
+          {formatValue(kv, currency)}
         </span>
         <span className="sr-only" data-testid="kpi-tile-full">
-          {missing ? reasonText(kv) : formatFull(kv.value, kv.unit, currency)}
+          {missing ? reasonText(kv) : formatFullValue(kv, currency)}
         </span>
         {change?.text && (
           <span

@@ -41,6 +41,15 @@ export function shorten(value: string, decimals: 0 | 1): string {
   return sign && /[1-9]/.test(digits) ? `-${out}` : out;
 }
 
+/** a < b for two decimal strings, digit by digit (the phone has the same); false when one of them is not a decimal string. */
+export function lessDec(a: string, b: string): boolean {
+  const [x, y] = [DEC.exec(a), DEC.exec(b)];
+  if (!x || !y) return false;
+  const n = Math.max(x[3]?.length ?? 0, y[3]?.length ?? 0);
+  const whole = (m: RegExpExecArray) => BigInt(`${m[1]}${m[2]}${(m[3] ?? '').padEnd(n, '0')}`);
+  return whole(x) < whole(y);
+}
+
 /** "19.0" → "19", "4.5" stays: the COUNT rule (a final ".0" is left out). */
 export function dropZeroDecimal(value: string): string {
   return value.endsWith('.0') ? value.slice(0, -2) : value;

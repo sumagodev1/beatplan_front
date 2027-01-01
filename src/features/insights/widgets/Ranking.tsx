@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { Callout, Panel } from '@/components/ui';
 import { insightsApi } from '../api';
 import { InsightAnswer, InsightNotes } from '../InsightAnswer';
-import { formatBase, formatTile, reasonText } from '../kpiFormat';
+import { formatBase, formatValue, reasonText } from '../kpiFormat';
 import { isByRefused } from './PeopleBreakdown';
 import type { KpiBreakdown, KpiBreakdownRequest, KpiFilters, KpiSubject, Period } from '../types';
 
@@ -78,7 +78,7 @@ export function Ranking({ code, subject, period, filters, length, title, note, f
                       <span className={cn('min-w-0 flex-1 truncate', r.key.kind !== 'DAY' && r.key.inactive && 'text-ink-2')}>{r.key.kind === 'DAY' ? r.key.date : r.key.name}</span>
                       {v && (
                         <span className="shrink-0 text-right tabular-nums" data-testid={`${testId}-value-${i}`} data-state={v.value === null ? (v.reason ?? 'NO_BASE') : 'VALUE'}>
-                          <span className="font-medium text-ink">{formatTile(v.value, v.unit, a.currency)}</span>
+                          <span className="font-medium text-ink">{formatValue(v, a.currency)}</span>
                           {base && <span className="ml-2 text-xs text-ink-3">{base}</span>}
                         </span>
                       )}

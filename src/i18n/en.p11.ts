@@ -183,6 +183,7 @@ export const enP11 = {
   'insights.fmt.hours': '{h} h',
   'insights.fmt.minutes': '{m} min',
   'insights.fmt.minutesExact': '{m} min',
+  'insights.fmt.underMinute': 'less than 1 min',
   // §8.2a period presets
   'insights.period.label': 'Period',
   'insights.period.TODAY': 'Today',

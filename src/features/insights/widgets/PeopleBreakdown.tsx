@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import { Badge, Callout } from '@/components/ui';
 import { insightsApi } from '../api';
 import { InsightAnswer, InsightNotes } from '../InsightAnswer';
-import { formatBase, formatFull, formatTile, reasonText } from '../kpiFormat';
+import { formatBase, formatFullValue, formatValue, reasonText } from '../kpiFormat';
 import type { BreakdownBy, KpiBreakdown, KpiBreakdownRequest, KpiFilters, KpiSubject, KpiValue, Period } from '../types';
 import { useInsightFormat } from '../useInsightFormat';
 import { LIMITS } from '../requestRules';
@@ -52,7 +52,7 @@ function Cell({ v, currency, testId }: { v: KpiValue; currency: string; testId?:
   const base = v.reason === 'PARTIAL' ? formatBase(v.numerator, v.denominator) : null;
   return (
     <td className="px-3 py-2 text-right align-top tabular-nums" data-testid={testId} data-state={missing ? (v.reason ?? 'NO_BASE') : 'VALUE'}>
-      <span title={missing ? reasonText(v) : formatFull(v.value, v.unit, currency)}>{formatTile(v.value, v.unit, currency)}</span>
+      <span title={missing ? reasonText(v) : formatFullValue(v, currency)}>{formatValue(v, currency)}</span>
       {missing && <span className="block text-[11px] text-ink-3">{reasonText(v)}</span>}
       {base && <span className="block text-[11px] text-ink-2">{base}</span>}
       {v.hiddenPeople && v.reason !== 'SCOPE' && <span className="block text-[11px] text-ink-3">{t('insights.hiddenPeopleGps')}</span>}

@@ -379,7 +379,7 @@ export function KpiEditor({ row, rows, catalogue, names, today, onClose, onSaved
           <KpiPreviewSlot code={row?.code ?? null} />
         </section>
 
-        <section className="space-y-3">
+        <section className="space-y-3" data-testid="kpi-judge">
           <h3 className="text-sm font-semibold text-ink-1">{t('insights.kpi.sec.judge')}</h3>
           <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t('insights.kpi.col.direction')}>
             {(['UP', 'DOWN', 'NONE'] as const).map((x) => (

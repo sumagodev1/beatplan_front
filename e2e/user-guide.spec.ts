@@ -278,6 +278,7 @@ const FORMS: { portal: Portal; guide: string; steps: [string, string][]; perms?:
   { portal: 'SUPER_ADMIN', guide: 'saPlan', steps: [['open', id('plan-new')], ['basics', id('plan-basics')], ['includes', ''], ['prices', id('plan-prices')], ['save', id('reason-confirm')]] },
   { portal: 'SUPER_ADMIN', guide: 'platformUser', steps: [['open', id('pu-invite')], ['person', '#pu-name'], ['roles', id('pu-role-checks')], ['send', id('reason-confirm')]] },
   { portal: 'SUPER_ADMIN', guide: 'maintenance', steps: [['open', id('mnt-start')], ['when', id('mnt-when')], ['message', id('mnt-message')], ['start', id('reason-confirm')]] },
+  { portal: 'ORG', guide: 'kpis', steps: [['list', id('kpi-settings')], ['open', id('kpi-add')], ['rule', id('kpi-editor')], ['limits', id('kpi-judge')], ['when', id('kpi-when')], ['save', id('kpi-save')]] },
   { portal: 'MANAGER', guide: 'plan', steps: [['open', id('p8-plan-new')], ['kind', id('p8-create-kind')], ['who', id('p8-create-owner')], ['create', id('p8-create-confirm')]] },
   { portal: 'MANAGER', guide: 'daily', steps: [['date', id('p8-daily-date')], ['prepare', id('p8-daily-generate')], ['publish', id('p8-daily-publish')]] },
 ];
@@ -460,6 +461,8 @@ const READING: { portal: Portal; guide: string; steps: [string, string][] }[] = 
   { portal: 'ORG', guide: 'board', steps: [['period', id('board-top')], ['cards', id('board')], ['mine', id('board-arrange')]] },
   { portal: 'EMPLOYEE', guide: 'board', steps: [['period', id('board-top')], ['cards', id('board')], ['mine', id('board-arrange')]] },
   { portal: 'ORG', guide: 'achievement', steps: [['tab', '[role="tab"][data-tab="achievement"]'], ['who', id('p8-achievement-node')], ['read', id('p8-achievement')]] },
+  { portal: 'MANAGER', guide: 'performance', steps: [['period', id('period-picker')], ['filters', id('perf-filters')], ['read', id('perf-people')]] },
+  { portal: 'SUPER_ADMIN', guide: 'mapKeys', steps: [['form', id('map-settings')], ['limit', '#map-limit'], ['save', id('save-map-settings')]] },
   { portal: 'EMPLOYEE', guide: 'myTargets', steps: [['period', id('p8-my-targets-kind')], ['read', id('p8-my-targets')], ['notice', '']] },
   { portal: 'EMPLOYEE', guide: 'phone', steps: [['reopen', ''], ['consent', ''], ['night', ''], ['unlock', '']] },
 ];
@@ -496,9 +499,6 @@ test('report: the click on a report moves the guide on, then filters, columns, l
   await expect(page).toHaveURL(/\/org\/reports\/exports$/);
 });
 
-test('builder: choose data and a column, look at the result, save and export', async ({ page }) => {
-  await start(page, 'builder');
-  await atStep(page, 'data', id('builder-data'));
 test('report, started on a report that is already open: first the list, then the filters (design review M2)', async ({ page }) => {
   await actAs(page, 'ORG');
   await page.goto('/org/reports/view/RPT-01');
@@ -511,6 +511,9 @@ test('report, started on a report that is already open: first the list, then the
   await atStep(page, 'filters', id('report-filters'));
 });
 
+test('builder: choose data and a column, look at the result, save and export', async ({ page }) => {
+  await start(page, 'builder');
+  await atStep(page, 'data', id('builder-data'));
   await page.getByTestId('builder-data').selectOption('customer');
   await next(page);
   await atStep(page, 'columns', id('builder-add-column'));
@@ -553,7 +556,7 @@ test('each portal has its own guides, and only those the person may finish', asy
   await expectScreenReady(page);
   await page.getByTestId('guide-button').click();
   const panel = page.getByTestId('guide-panel');
-  await expect(panel.getByRole('button')).toHaveCount(15);
+  await expect(panel.getByRole('button')).toHaveCount(16);
   await expect(panel.getByRole('heading', { name: 'On this page' })).toBeVisible();
   expect(await axeScan(page)).toEqual([]);
   await reviewShot(page, info, 'guide-panel');
@@ -566,7 +569,7 @@ test('each portal has its own guides, and only those the person may finish', asy
   await page.goto('/sa');
   await expectScreenReady(page);
   await page.getByTestId('guide-button').click();
-  await expect(page.getByTestId('guide-panel').getByRole('button')).toHaveCount(4);
+  await expect(page.getByTestId('guide-panel').getByRole('button')).toHaveCount(5);
   await page.goto('/mgr');
   await expectScreenReady(page);
   // The same manager with access to the organization portal and one right to create: only that guide

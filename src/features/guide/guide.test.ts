@@ -29,7 +29,8 @@ const SCREEN_FILES: Record<string, string[]> = {
   plans: ['portals/sa/Plans'],
   users: ['portals/sa/Users'],
   banners: ['portals/sa/Banners'],
-  settings: ['portals/org/Settings', 'features/orgcore/SettingsTabs'],
+  // the same address in two portals: settings of an organization, and the platform's map keys
+  settings: ['portals/org/Settings', 'features/orgcore/SettingsTabs', 'features/maps/MapSettings'],
   employees: ['features/orgcore/Employees'],
   'employees/:employeeId': [],
   roles: ['portals/org/Roles'],
@@ -63,6 +64,8 @@ const SCREEN_FILES: Record<string, string[]> = {
   'reports/builder': ['features/insights/builder/BuilderPage'],
   'reports/exports': ['features/insights/exports/ExportsPage'],
   'settings/dashboards': ['features/insights/settings/DashboardSettings'],
+  'settings/kpis': ['features/insights/settings/KpiSettings', 'features/insights/settings/KpiEditor'],
+  performance: ['portals/manager/Performance', 'features/insights/PeriodPicker'],
 };
 const SCREEN_CODE = Object.fromEntries(Object.entries(SCREEN_FILES).map(([screen, names]) => [screen, names.map(source).join('\n')]));
 
@@ -153,9 +156,9 @@ describe('guide definitions', () => {
 
 describe('who gets which guide', () => {
   it('offers all of a portal to someone who may do everything, and none without permissions', () => {
-    expect(offered('SUPER_ADMIN')).toEqual(['tenant', 'saPlan', 'platformUser', 'maintenance']);
-    expect(offered('ORG')).toEqual(['orgSetup', 'employee', 'role', 'customer', 'beat', 'plan', 'calendar', 'map', 'board', 'visit', 'achievement', 'weekClose', 'report', 'builder', 'dashboards']);
-    expect(offered('MANAGER')).toEqual(['approval', 'plan', 'daily', 'missed', 'task', 'calendar', 'map', 'board', 'visit', 'achievement', 'weekClose', 'report']);
+    expect(offered('SUPER_ADMIN')).toEqual(['tenant', 'saPlan', 'platformUser', 'maintenance', 'mapKeys']);
+    expect(offered('ORG')).toEqual(['orgSetup', 'employee', 'role', 'customer', 'beat', 'plan', 'calendar', 'map', 'board', 'visit', 'achievement', 'weekClose', 'report', 'builder', 'dashboards', 'kpis']);
+    expect(offered('MANAGER')).toEqual(['approval', 'plan', 'daily', 'missed', 'task', 'calendar', 'map', 'board', 'visit', 'achievement', 'weekClose', 'performance', 'report']);
     expect(offered('EMPLOYEE')).toEqual(['myPlan', 'myTask', 'correction', 'leave', 'claim', 'myCalendar', 'board', 'myTargets', 'phone']);
     for (const p of portals) expect(offered(p, () => false)).toEqual([]);
   });
@@ -191,8 +194,8 @@ describe('who gets which guide', () => {
 
   it('hides the guides of a screen that is not in the menu', () => {
     const off = (m: string) => m !== 'beat_planning';
-    expect(offered('ORG', all, off)).toEqual(['orgSetup', 'employee', 'role', 'customer', 'calendar', 'map', 'board', 'visit', 'achievement', 'report', 'builder', 'dashboards']);
-    expect(offered('MANAGER', all, off)).toEqual(['approval', 'task', 'calendar', 'map', 'board', 'visit', 'achievement', 'report']);
+    expect(offered('ORG', all, off)).toEqual(['orgSetup', 'employee', 'role', 'customer', 'calendar', 'map', 'board', 'visit', 'achievement', 'report', 'builder', 'dashboards', 'kpis']);
+    expect(offered('MANAGER', all, off)).toEqual(['approval', 'task', 'calendar', 'map', 'board', 'visit', 'achievement', 'performance', 'report']);
     expect(guidesFor('ORG', all, new Set())).toEqual([]);
   });
 

@@ -712,10 +712,12 @@ function ColumnChooser({ def, chosen, onChange }: { def: Pick<ReportDefinition, 
         </Button>
       )}
     >
-      <fieldset className="space-y-1 p-3">
+      <fieldset className="p-3">
         <legend className="mb-1 text-xs font-semibold text-ink-2">{t('insights.reports.columnsTitle')}</legend>
         {def.columns.map((c) => (
-          <Checkbox key={c.key} checked={current.includes(c.key)} onChange={() => toggle(c.key)} label={c.label} disabled={current.length === 1 && current.includes(c.key)} />
+          <div key={c.key} className="py-0.5">
+            <Checkbox checked={current.includes(c.key)} onChange={() => toggle(c.key)} label={c.label} disabled={current.length === 1 && current.includes(c.key)} />
+          </div>
         ))}
         {chosen && (
           <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => onChange(null)} className="mt-2">

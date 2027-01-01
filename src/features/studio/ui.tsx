@@ -2,6 +2,7 @@
 import { useId, type ReactNode } from 'react';
 import { t, type MessageKey } from '@/i18n';
 import { Badge, Field, Input } from '@/components/ui';
+import { wordOf } from '@/lib/terminology';
 import { DeniedState } from '@/features/rbac/ui';
 import type { Labels } from './schemas';
 
@@ -10,8 +11,11 @@ export const labelsDraft = (l?: Partial<Labels> | null): LabelsDraft => ({ en: l
 /** Request body labels: trimmed, empty languages left out. */
 export const labelsBody = (d: LabelsDraft): Labels => ({ en: d.en.trim(), ...(d.hi.trim() ? { hi: d.hi.trim() } : {}), ...(d.mr.trim() ? { mr: d.mr.trim() } : {}) });
 
-/** English / Hindi / Marathi inputs (English required). */
-export function LabelsFields({ value, onChange, error, label, testId, maxLength = 120 }: { value: LabelsDraft; onChange: (v: LabelsDraft) => void; error?: string | null; label?: string; testId?: string; maxLength?: number }) {
+/**
+ * English / Hindi / Marathi inputs (English required). `shown`: the name in use while nobody typed one; an empty field
+ * shows in grey what people see (the typed English before it), never saved.
+ */
+export function LabelsFields({ value, onChange, error, label, testId, maxLength = 120, shown }: { value: LabelsDraft; onChange: (v: LabelsDraft) => void; error?: string | null; label?: string; testId?: string; maxLength?: number; shown?: Partial<Labels> }) {
   const id = useId();
   return (
     <fieldset className="min-w-0" data-testid={testId}>
@@ -19,7 +23,7 @@ export function LabelsFields({ value, onChange, error, label, testId, maxLength 
       <div className="grid gap-2 sm:grid-cols-3">
         {(['en', 'hi', 'mr'] as const).map((lang) => (
           <Field key={lang} label={t(`st.labels.${lang}` as MessageKey)} required={lang === 'en'} error={lang === 'en' ? error : null} htmlFor={`${id}-${lang}`}>
-            <Input id={`${id}-${lang}`} lang={lang} value={value[lang]} maxLength={maxLength} onChange={(e) => onChange({ ...value, [lang]: e.target.value })} data-testid={testId ? `${testId}-${lang}` : undefined} aria-required={lang === 'en' ? true : undefined} />
+            <Input id={`${id}-${lang}`} lang={lang} value={value[lang]} placeholder={shown && wordOf(value, shown, lang, '')} maxLength={maxLength} onChange={(e) => onChange({ ...value, [lang]: e.target.value })} data-testid={testId ? `${testId}-${lang}` : undefined} aria-required={lang === 'en' ? true : undefined} />
           </Field>
         ))}
       </div>

@@ -127,6 +127,25 @@ describe('page', () => {
     expect([key, body.version, body.reason]).toEqual(['MANAGER', 3, 'new season']);
     expect(body.widgets.map((w) => [w.id, w.enabled])).toEqual([['w2', true], ['w1', false]]);
   });
+  it('a name of its own starts empty with the usual name in grey, and only what is typed is saved', async () => {
+    const usual = { en: 'Open jobs', hi: 'खुले Job', mr: 'खुली Job' };
+    const one = { ...T, catalogue: [{ ...T.catalogue[0]!, labels: usual }, ...T.catalogue.slice(1)] };
+    const { api } = setup({ template: vi.fn(async () => one) });
+    fireEvent.click(await screen.findByTestId('dash-card-0'));
+    const own = screen.getByRole('switch', { name: 'Own name for this card' });
+    fireEvent.click(own);
+    const fields = () => within(screen.getByTestId('dash-card-name')).getAllByRole('textbox') as HTMLInputElement[];
+    expect(fields().map((x) => [x.value, x.placeholder])).toEqual([['', usual.en], ['', usual.hi], ['', usual.mr]]);
+    // nothing typed: still the usual name, nothing to save
+    expect((screen.getByTestId('dash-save') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(fields()[0]!, { target: { value: 'New jobs' } });
+    // without a word of their own Hindi and Marathi show the English name
+    expect(fields().map((x) => [x.value, x.placeholder]).slice(1)).toEqual([['', 'New jobs'], ['', 'New jobs']]);
+    fireEvent.click(screen.getByTestId('dash-save'));
+    await confirm();
+    await waitFor(() => expect(api.updateTemplate).toHaveBeenCalled());
+    expect((vi.mocked(api.updateTemplate).mock.calls[0] as unknown as [string, { widgets: { labels: unknown }[] }])[1].widgets.map((w) => w.labels)).toEqual([{ en: 'New jobs' }, null]);
+  });
   it('a value outside the limits is marked and nothing is sent', async () => {
     const { api } = setup();
     fireEvent.click(await screen.findByTestId('dash-card-1'));

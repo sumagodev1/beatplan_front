@@ -23,7 +23,7 @@ import type { RecordedAnswers } from '.';
 
 const R = recorded as unknown as RecordedAnswers;
 /** Card types no test of the server asks for yet. */
-const NOT_RECORDED = ['replanning_actions', 'target_achievement', 'target_trend'];
+const NOT_RECORDED = ['replanning_actions'];
 const OPENAPI = contractSpecPath(resolve(__dirname, '../../../../../beatplan_back/docs/openapi.json'));
 requireSpecInCi(existsSync(OPENAPI), OPENAPI, 'Recorded answers');
 

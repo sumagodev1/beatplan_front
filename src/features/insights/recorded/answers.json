@@ -13556,6 +13556,154 @@
    }
   },
   {
+   "from": "Phase 11 — the cards of targets > a depth never shows a node as complete; the people who can be seen are added",
+   "answer": {
+    "id": "a61a95b5-e844-4fc9-ab79-2c123f3c32ab",
+    "widget": "target_achievement",
+    "generatedAt": "2027-01-11T04:30:00.000Z",
+    "filterIgnored": [],
+    "data": {
+     "of": {
+      "kind": "NODE",
+      "id": "591e9626-f153-4546-aa9b-23745ca1493f",
+      "name": "Region"
+     },
+     "periodKind": "WEEK",
+     "from": "2027-01-04",
+     "to": "2027-01-10",
+     "closed": false,
+     "items": [
+      {
+       "typeCode": "VISIT",
+       "type": {
+        "code": "VISIT",
+        "labels": {
+         "en": "Visit",
+         "hi": "विज़िट",
+         "mr": "भेट"
+        },
+        "unit": "COUNT",
+        "aggregation": "SUM",
+        "kpiKey": "completed_visits"
+       },
+       "target": 30,
+       "planned": 0,
+       "actual": 20,
+       "gap": null,
+       "achievementPct": null,
+       "reason": "PARTIAL",
+       "direction": "UP"
+      },
+      {
+       "typeCode": "COVERAGE",
+       "type": {
+        "code": "COVERAGE",
+        "labels": {
+         "en": "Coverage",
+         "hi": "कवरेज",
+         "mr": "व्याप्ती"
+        },
+        "unit": "PERCENT",
+        "aggregation": "AVG",
+        "kpiKey": "coverage_pct"
+       },
+       "target": 85,
+       "planned": null,
+       "actual": null,
+       "gap": null,
+       "achievementPct": null,
+       "reason": "NO_BASE",
+       "direction": "UP"
+      },
+      {
+       "typeCode": "KM",
+       "type": {
+        "code": "KM",
+        "labels": {
+         "en": "Distance"
+        },
+        "unit": "DISTANCE",
+        "aggregation": "SUM",
+        "kpiKey": "distance_travelled"
+       },
+       "target": 100,
+       "planned": null,
+       "actual": 40,
+       "gap": null,
+       "achievementPct": null,
+       "reason": "PARTIAL",
+       "hiddenPeople": true,
+       "direction": "UP"
+      }
+     ]
+    }
+   },
+   "server": "05144f6"
+  },
+  {
+   "from": "Phase 11 — the cards of targets > the trend: one point for each month, the running one last, an empty one says why",
+   "answer": {
+    "id": "d75c67d6-f5eb-4a93-b9ba-e894fb24ea50",
+    "widget": "target_trend",
+    "generatedAt": "2027-01-11T04:30:00.000Z",
+    "filterIgnored": [],
+    "targetType": {
+     "code": "VISIT",
+     "label": "Visit"
+    },
+    "data": {
+     "of": {
+      "kind": "NODE",
+      "id": "591e9626-f153-4546-aa9b-23745ca1493f",
+      "name": "Region"
+     },
+     "type": {
+      "code": "VISIT",
+      "labels": {
+       "en": "Visit",
+       "hi": "विज़िट",
+       "mr": "भेट"
+      },
+      "unit": "COUNT",
+      "aggregation": "SUM",
+      "kpiKey": "completed_visits"
+     },
+     "points": [
+      {
+       "from": "2026-11-01",
+       "to": "2026-11-30",
+       "target": null,
+       "actual": null,
+       "gap": null,
+       "achievementPct": null,
+       "reason": "NO_BASE"
+      },
+      {
+       "from": "2026-12-01",
+       "to": "2026-12-31",
+       "target": 40,
+       "actual": 30,
+       "gap": 10,
+       "achievementPct": 75,
+       "direction": "UP",
+       "level": "WARN"
+      },
+      {
+       "from": "2027-01-01",
+       "to": "2027-01-31",
+       "target": 60,
+       "actual": 20,
+       "gap": 40,
+       "achievementPct": 33.33,
+       "direction": "UP",
+       "level": "LOW"
+      }
+     ]
+    }
+   },
+   "server": "05144f6"
+  },
+  {
    "from": "Phase 11 B5 — dashboards > cards about work > exceptions, tasks, issues and alerts: only rows of the scope, open ones, with what is late",
    "answer": {
     "id": "1f866b22-7e53-4b77-add9-33084cbcabac",

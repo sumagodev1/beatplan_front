@@ -25,7 +25,8 @@ export function achievementRule(kpis: readonly KpiLimits[] | undefined, kpiKey: 
   const lowerIsBetter = maximum || own?.direction === 'DOWN';
   if (!limits || own?.direction === 'NONE') return { limits: null, lowerIsBetter };
   if (!maximum) return { limits, lowerIsBetter };
-  const turned = (x: number) => (own?.direction === 'DOWN' ? x : 200 - x);
+  // to four places, as the server compares: 200 - 66.67 is 133.33, not a little less
+  const turned = (x: number) => (own?.direction === 'DOWN' ? x : Math.round((200 - x) * 1e4) / 1e4);
   return { limits: { good: Math.min(100, turned(limits.good)), warn: turned(limits.warn) }, lowerIsBetter };
 }
 /** From `good` on green, from `warn` on amber, else red. */

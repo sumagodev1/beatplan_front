@@ -46,7 +46,7 @@ export function TargetAchievementBody({ d, filtered }: { d: WidgetTargetAchievem
     <div className="space-y-3">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2" data-testid="target-card-head">
         <span>{[fmt.period(d.periodKind, d.from, d.to), whose(d.of, d.count)].filter(Boolean).join(' · ')}</span>
-        {d.closed && <Badge>{t('insights.dash.tg.closed')}</Badge>}
+        {d.closed && <Badge className="whitespace-normal">{t('insights.dash.tg.closed')}</Badge>}
       </p>
       {d.items.length === 0 ? (
         <NoTarget of={d.of} filtered={filtered} />
@@ -157,10 +157,25 @@ const monthText = (p: Point, fmt: PlanFormat, today: string) => {
   return p.to >= today ? t('insights.dash.tt.soFar', { month }) : month;
 };
 
+/**
+ * How high a month is drawn. Just missed must not look reached beside the line: below 100 % at most 98, and over an
+ * allowed maximum at least 102. Axis, tooltip, text and table keep the true number.
+ */
+export function drawnPct(p: Point, lowerIsBetter: boolean): number | null {
+  const pct = p.achievementPct;
+  if (pct === null) return null;
+  if (pct < 100) return Math.min(pct, 98);
+  return pct > 100 && (p.direction ? p.direction === 'DOWN' : lowerIsBetter) ? Math.max(pct, 102) : pct;
+}
+
+/** What the trend is about and whose it is; above the bars and above the table. */
+export const TrendHead = ({ d }: { d: WidgetTargetTrend }) => <span data-testid="target-card-head">{[d.type && typeText(d.type), whose(d.of)].filter(Boolean).join(' · ')}</span>;
+
 /** One type of target month by month: a bar per month with the line at 100 %, and the latest month in words. */
 export function TargetTrendBody({ d, filtered, small }: { d: WidgetTargetTrend; filtered: boolean; small: boolean }) {
   const fmt = usePlanFormat();
   const today = orgDayOf();
+  const rule = useRule(d.type?.kpiKey ?? null);
   if (!d.type) return <p className="text-sm text-ink-2">{t('insights.dash.noTargetType')}</p>;
   const last = d.points.at(-1);
   const some = d.points.some((p) => p.target !== null || p.actual !== null || p.hiddenPeople || (p.reason && p.reason !== 'NO_BASE'));
@@ -174,9 +189,12 @@ export function TargetTrendBody({ d, filtered, small }: { d: WidgetTargetTrend; 
   const cannotAdd = (d.of.kind === 'PEOPLE' || d.of.kind === 'ORG') && d.type.aggregation === 'AVG' && !some;
   return (
     <div className="relative space-y-3">
-      <p className="text-xs text-ink-2" data-testid="target-card-head">
-        {[typeText(d.type), whose(d.of)].filter(Boolean).join(' · ')}
-      </p>
+      {/* with bars the frame of the card says it, so that it stays above the table view too */}
+      {!hasBars(d) && (
+        <p className="text-xs text-ink-2">
+          <TrendHead d={d} />
+        </p>
+      )}
       {cannotAdd ? (
         <p className="text-sm text-ink-2">{t('insights.dash.tg.notAdded')}</p>
       ) : !some ? (
@@ -201,7 +219,9 @@ export function TargetTrendBody({ d, filtered, small }: { d: WidgetTargetTrend; 
           {hasBars(d) && (
             <div role="group" aria-label={t('insights.dash.tt.caption', { type: typeText(d.type) })} data-testid="target-trend-chart">
               <BarChartX
-                data={d.points.map((p) => ({ month: p.from, pct: p.achievementPct }))}
+                data={d.points.map((p) => ({ month: p.from, pct: drawnPct(p, rule.lowerIsBetter), told: p.achievementPct }))}
+                toldKey="told"
+                zeroMark
                 xKey="month"
                 series={[{ key: 'pct', label: t('p8.kpi.achievement') }]}
                 height={small ? 150 : 210}

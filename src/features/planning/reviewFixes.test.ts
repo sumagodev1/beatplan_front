@@ -85,6 +85,8 @@ describe('policy (code review H1 / M9)', () => {
     // limits the organization saved for "lower is better" are taken as they are, also never green above 100
     expect(tones(at, rule('DOWN', 120, 140))).toEqual(['green', 'amber', 'amber', 'amber', 'red']);
     expect(tones([80, 80.01, 101], rule('DOWN', 80, 100))).toEqual(['green', 'amber', 'red']);
+    // a limit with decimals, as exact as the server's: 200 - 66.67 is 133.33
+    expect(tones([133.33, 133.34], rule('UP', 80, 66.67))).toEqual(['amber', 'red']);
     // nobody is judged
     expect(tones(at, rule('NONE', 80, 60))).toEqual(Array(5).fill('neutral'));
     // a target to be reached: as before

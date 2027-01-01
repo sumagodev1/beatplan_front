@@ -105,8 +105,8 @@ export function usePlanFormat() {
       achieved: (v: number | null | undefined) => pct(v, typeof v === 'number' && v < 100 ? 'down' : 'near'),
       /** "14 Dec – 20 Dec" style period label in the org date format. */
       range,
-      /** A month in short, for the axis of a chart: "Dec 26". */
-      month: (from: string) => new Intl.DateTimeFormat(locale, { month: 'short', year: '2-digit', timeZone: 'UTC' }).format(new Date(`${from}T00:00:00Z`)),
+      /** A month in short, for the axis of a chart: "Dec 2026" (not "Dec 26", which reads as a day). */
+      month: (from: string) => new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${from}T00:00:00Z`)),
       /** A period in words: month name for a month, a range for a week, the day for a day. */
       period: (kind: string | null | undefined, from: string, to: string) => periodText(kind, from, to, base, locale),
     };

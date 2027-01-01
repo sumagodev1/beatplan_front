@@ -86,7 +86,7 @@ afterEach(() => {
 
 describe('page', () => {
   it('the cards of targets: types by name, none ticked means all, a type switched off can be seen and taken away', async () => {
-    vi.spyOn(masterOptionsApi, 'values').mockResolvedValue({ values: [{ code: 'SALES', labels: L('Sales') }, { code: 'VISIT', labels: L('Calls') }, { code: 'OLD', labels: L('Old one') }] } as never);
+    vi.spyOn(masterOptionsApi, 'values').mockResolvedValue({ values: [{ code: 'SALES', labels: L('Sales') }, { code: 'VISIT', labels: L('Calls') }] } as never);
     const KINDS = { key: 'types', type: 'KINDS', labels: L('Type of target'), options: ['SALES', 'VISIT'], min: 0, default: [] };
     const ONE = { key: 'type', type: 'CHOICE', labels: L('Type of target'), options: ['SALES', 'VISIT'], default: null };
     const t = {
@@ -103,7 +103,7 @@ describe('page', () => {
     const { api } = setup({ template: vi.fn(async () => t) });
     fireEvent.click(await screen.findByTestId('dash-card-0'));
     expect(await screen.findByText('Nothing ticked: all of them.')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Old one' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'A type that is no longer used' }));
     fireEvent.click(screen.getByTestId('dash-card-1'));
     const select = await screen.findByRole('combobox', { name: /Type of target/ });
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['The first type of the list', 'Sales', 'Calls']);

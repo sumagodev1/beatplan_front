@@ -6,6 +6,7 @@ import { Plus, Settings } from 'lucide-react';
 import { Button, IconButton } from './Button';
 import { DataTable, type Column } from './DataTable';
 import { Field, Input, MultiSelect } from './Form';
+import { LoadingState } from '@/features/platform/ui';
 import { Dialog, Drawer, Popover } from './Overlay';
 
 describe('Button', () => {
@@ -292,7 +293,7 @@ describe('Popover', () => {
     const rects = visible();
     const user = userEvent.setup();
     const last = <a href="/all">All of them</a>;
-    const view = render(list([<p key="w" role="status" aria-busy="true" />, <span key="l">{last}</span>]));
+    const view = render(list([<LoadingState key="w" />, <span key="l">{last}</span>]));
     await user.click(screen.getByRole('button', { name: 'List' }));
     expect(screen.getByRole('link', { name: 'All of them' })).not.toHaveFocus();
     view.rerender(list([<button key="w">First message</button>, <span key="l">{last}</span>]));

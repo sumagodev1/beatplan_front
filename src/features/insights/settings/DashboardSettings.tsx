@@ -250,7 +250,11 @@ function Editor({ d, api, permOptions, mayPerms, onSaved, reload }: { d: Dashboa
                   onRemove={() => setCards(draft.cards.filter((z) => z.key !== c.key))}
                   missing={tried ? missing : new Set()}
                   kpi={{ options: kpiOptions, name: kpiName, error: kpis.error, reload: kpis.reload }}
-                  typeName={(code) => nameOf(types.data?.values.find((v) => v.code === code)?.labels, code)}
+                  typeName={(code) => {
+                    // the list holds the types in use only: once it is there, a code outside it is one that was switched off
+                    const one = types.data?.values.find((v) => v.code === code);
+                    return types.data && !one ? t('insights.dash.typeUnused') : nameOf(one?.labels, code);
+                  }}
                   optionKeys={d.optionKeys}
                   permOptions={permOptions}
                   mayPerms={mayPerms}

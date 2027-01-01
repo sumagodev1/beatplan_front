@@ -1151,6 +1151,7 @@ export const enP11 = {
   'insights.dash.none.period': 'The period of the dashboard',
   'insights.dash.none.targetType': 'All together',
   'insights.dash.none.type': 'The first type of the list',
+  'insights.dash.typeUnused': 'A type that is no longer used',
   'insights.dash.noKinds': 'Nothing ticked: all of them.',
   'insights.dash.daysBack': 'Days back, if it counts days',
   'insights.dash.opt.bucket.DAY': 'By day',

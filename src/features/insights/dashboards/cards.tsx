@@ -27,7 +27,7 @@ import { Ranking } from '../widgets/Ranking';
 import { VisitTrend } from '../widgets/VisitTrend';
 import type { dashboardsApi } from './api';
 import { cardPeriod, cardRequest, ignoredFilters, type BoardFilters, type Portal } from './boardModel';
-import { hasBars, TargetAchievementBody, TargetTrendBody, trendTable } from './targetCards';
+import { hasBars, TargetAchievementBody, TargetTrendBody, TrendHead, trendTable } from './targetCards';
 import type { DashboardWidget, WidgetData, WidgetRanking, WidgetVisits } from './types';
 
 export interface CardProps {
@@ -185,7 +185,7 @@ function DataCard({ w, period, filters, portal, api }: CardProps) {
   if (a?.widget === 'target_trend' && !res.error && hasBars(a.data))
     return (
       <Outdated stale={res.stale}>
-        <ChartCard title={w.title} actions={more} table={trendTable(a.data, plan)}>
+        <ChartCard title={w.title} description={<TrendHead d={a.data} />} actions={more} table={trendTable(a.data, plan)}>
           <TargetTrendBody d={a.data} filtered={filtered} small={w.size === 'S'} />
         </ChartCard>
       </Outdated>

@@ -354,7 +354,7 @@ export function Popover({ trigger, children, align = 'end', width = 320, open: c
     const [node, button] = [panel.current, anchor.current];
     if (!placed || !node) return;
     // a field with autoFocus keeps it; while the content still loads, the list itself waits: Tab then goes to its first line
-    if (!node.contains(document.activeElement)) ((node.querySelector('[aria-busy="true"]') ? null : focusables(node)[0]) ?? node).focus({ preventScroll: true });
+    if (!node.contains(document.activeElement)) ((node.querySelector('[aria-busy="true"], [data-loading]') ? null : focusables(node)[0]) ?? node).focus({ preventScroll: true });
     return () => {
       // the focus went with the list; a click elsewhere or the next page has set its own
       if (document.activeElement === document.body || document.activeElement === null) button?.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true });

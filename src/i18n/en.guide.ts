@@ -298,7 +298,7 @@ export const enGuide = {
   'guide.kpis.rule.title': 'How it is counted',
   'guide.kpis.rule.body': 'Give it a name and a unit, then choose what is added up or compared. The preview shows the figure before you save.',
   'guide.kpis.limits.title': 'When is it good?',
-  'guide.kpis.limits.body': 'Say whether more or less is better, and from which value it is good or needs attention. The colours on the web and on the phone follow these limits. Without limits there are no colours.',
+  'guide.kpis.limits.body': 'Say whether more or less is better, and from which value it is good or needs attention. The colours on the web and on the phone follow these limits. Without limits there are no colours. For a target that is the most allowed, the limits of the target achievement count from the other side: 60 becomes 140, and above 100 % it is never good. So keep those limits at 100 or below.',
   'guide.kpis.when.title': 'From when',
   'guide.kpis.when.body': 'Choose the day the rule starts. Earlier days keep the earlier rule, unless you ask for them to be counted again.',
   'guide.kpis.save.title': 'Save it',

@@ -7,6 +7,7 @@ import { insightsApi } from '../api';
 import { invalidateStudio } from '@/features/studio/hooks';
 import { widgetDataSchema } from './api';
 import { DashboardCard } from './cards';
+import { drawnPct } from './targetCards';
 import type { DashboardWidget, WidgetTargetAchievement, WidgetTargetTrend } from './types';
 
 vi.mock('@/lib/time', async (orig) => ({ ...(await orig<typeof import('@/lib/time')>()), orgDayOf: () => '2027-01-10' }));
@@ -151,7 +152,15 @@ describe('target_trend', () => {
     fireEvent.click(await screen.findByRole('button', { name: /table/i }));
     expect(screen.queryByTestId('target-trend-table')).toBeNull();
     expect(screen.getByRole('table')).toHaveTextContent('99.99%');
+    expect(screen.getByTestId('target-card-head')).toHaveTextContent('VISIT name · North');
     expect(screen.getByRole('link', { name: 'Open: Title target_trend' })).toHaveAttribute('href', '/org/targets');
+  });
+  it('the bar of a month just missed stays clearly below the line, just over an allowed maximum clearly above it; 0 % has a mark', () => {
+    const at = (achievementPct: number | null, direction: 'UP' | 'DOWN' = 'UP') => drawnPct({ ...point('2027-01-01', '2027-01-31'), achievementPct, direction }, false);
+    expect([at(99.99), at(100), at(100.01), at(50), at(0), at(null)]).toEqual([98, 100, 100.01, 50, 0, null]);
+    expect([at(99.99, 'DOWN'), at(100, 'DOWN'), at(100.01, 'DOWN'), at(140, 'DOWN')]).toEqual([98, 100, 102, 140]);
+    // an answer without a judgement: the KPI settings say which way is better
+    expect(drawnPct({ ...point('2027-01-01', '2027-01-31'), achievementPct: 100.01 }, true)).toBe(102);
   });
   it('hidden people are said once, and at the month', async () => {
     show('target_trend', trend([point('2026-12-01', '2026-12-31', { hiddenPeople: true }), point('2027-01-01', '2027-01-31')]));

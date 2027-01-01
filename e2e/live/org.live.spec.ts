@@ -65,8 +65,8 @@ test('a fresh browser reaches /org/roles with the real roles, without sample dat
 });
 
 test('a screen not yet on the API shows the neutral "being connected" state, no sample records', async () => {
-  // Expenses are on the API since Phase 9, the standard reports since Phase 11 (B6a); the report builder comes later.
-  await page.goto('/org/reports/builder');
+  // Since Phase 11 every screen of the organization is on the API except integrations (Phase 12) and the configuration history.
+  await page.goto('/org/integrations');
   await expect(page.getByTestId('live-not-connected')).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'This area is being connected' })).toBeVisible();
   await page.getByTestId('live-not-connected').getByRole('link', { name: 'Roles' }).click();
@@ -137,12 +137,13 @@ test('the audit log loads the organization trail from GET /admin/audit-logs, fil
   expect((await download).suggestedFilename()).toMatch(/\.csv$/);
 });
 
-test('the other connected screens load on live data (subscription, devices, profile); the home says what is available', async () => {
+test('the other connected screens load on live data (subscription, devices, profile); the home is the dashboard', async () => {
   for (const path of ['/org/subscription', '/org/devices', '/org/profile']) {
     await visit(page, path);
     await expect(page.getByTestId('live-not-connected'), path).toHaveCount(0);
   }
-  await page.goto('/org');
-  await expect(page.getByTestId('live-not-connected')).toBeVisible();
+  await visit(page, '/org');
+  await expect(page.getByTestId('live-not-connected')).toHaveCount(0);
+  await expect(page.getByTestId('board')).toBeVisible();
   expect(await sampleKeys(page)).toEqual([]);
 });

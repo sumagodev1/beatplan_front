@@ -61,13 +61,17 @@ describe('calendar and map mock (B9 shapes)', () => {
   });
 
   it('a person: counts and items from the same records, decimals, days after today NO_BASE except planned and tasks', async () => {
-    const visit = mockFieldRecords('ten_nova').visits.find((v) => v.date === today && v.status !== 'CANCELLED')!;
+    // the last day with visits: on a Sunday the sample organization has none today
+    const visit = mockFieldRecords('ten_nova')
+      .visits.filter((v) => v.date <= today && v.status !== 'CANCELLED')
+      .reduce((a, b) => (b.date > a.date ? b : a));
     const a = await api.calendar({ from: addDays(today, -6), to: addDays(today, 3), userId: visit.userId });
     expect(a.subject).toMatchObject({ kind: 'USER', id: visit.userId });
     expect(a.calendarBasis).toBe('PERSON');
     expect(a.mixed).toBe(false);
     expect(a.days).toHaveLength(10);
-    const day = a.days.find((d) => d.date === today)!;
+    const day = a.days.find((d) => d.date === visit.date)!;
+    expect(day.cells.some((x) => Number(x.count) > 0)).toBe(true);
     for (const cell of day.cells) if (cell.count !== null) expect(cell.items!.length + (cell.more ?? 0)).toBe(Number(cell.count));
     const later = a.days.at(-1)!;
     expect(later.cells.filter((x) => x.reason === 'NO_BASE').map((x) => x.layer)).toEqual(['completed_visits', 'pending_visits', 'leave', 'attendance']);

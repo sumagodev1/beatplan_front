@@ -444,6 +444,14 @@ test('employee plan and claims: opening a plan moves the guide on', async ({ pag
   await atStep(page, 'pick', id('p9-claims'));
 });
 
+test('messages of the phone app: explained to a person who only marks attendance on the phone, on a page that opens', async ({ page }) => {
+  await start(page, 'phone', '/me', 'EMPLOYEE', ['att.record.mark']);
+  await atStep(page, 'reopen');
+  await expect(page).toHaveURL(/\/me$/);
+  await expect(page.getByTestId('guide-missing')).toHaveCount(0);
+  await expect(page.getByText('You don’t have permission to open this page')).toHaveCount(0);
+});
+
 /** The calendar and the map only read: every step finds its part, and the own calendar asks for no one. */
 const READING: { portal: Portal; guide: string; steps: [string, string][] }[] = [
   { portal: 'ORG', guide: 'calendar', steps: [['view', id('cal-view')], ['who', id('cal-subject')], ['layers', id('cal-layers')], ['day', id('cal-grid')]] },

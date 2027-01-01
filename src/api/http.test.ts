@@ -240,6 +240,17 @@ const busy = (after: string | null = '2') =>
 const tooMany = (reason: string | null, scope = 'PERSON') =>
   jsonResponse(429, fail('RATE_LIMITED', 'Too many figures are being calculated. Please wait a moment', { retryable: true, details: { ...(reason ? { reason, scope, max: 4 } : {}), retryAfterSeconds: 1 } }), { 'Retry-After': '1' });
 
+describe('409 PERSON_MISMATCH (P11-C82)', () => {
+  it('is never sent again by itself and does not sign anybody out', async () => {
+    const onAuthFailure = vi.fn();
+    const { fetch, calls } = mockFetch(jsonResponse(409, fail('PERSON_MISMATCH', 'This work belongs to another person. Nothing was stored.')), jsonResponse(200, ok({})));
+    const c = client(fetch, { maxRetries: 3, auth: { getAccessToken: () => 'x', refresh: vi.fn(), onAuthFailure } });
+    await expect(c.post('/files/presign-upload', { forUserId: 'ann' })).rejects.toMatchObject({ code: 'PERSON_MISMATCH', status: 409, retryable: false });
+    expect(calls).toHaveLength(1);
+    expect(onAuthFailure).not.toHaveBeenCalled();
+  });
+});
+
 describe('429 TOO_MANY_RUNNING (P11-K81: cards, /kpis, calendar, map)', () => {
   it('is tried once more after Retry-After, then the error is the person\'s', async () => {
     const sleep = vi.fn((_ms: number) => Promise.resolve());

@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ClipboardList, ListTodo, MessageSquare, Plus, UserRoundCog } from 'lucide-react';
 import { t, tn } from '@/i18n';
+import { signedInUserId } from '@/auth';
 import { useTerm } from '@/hooks';
 import { addDays, orgDayOf, orgInputToInstant } from '@/lib/time';
 import {
@@ -334,6 +335,8 @@ export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: ()
   const [acting, setActing] = useState<TaskAction | null>(null);
   const [reassigning, setReassigning] = useState(false);
   const [comment, setComment] = useState('');
+  // who opened this task: a comment typed here is this person's (P11-C82)
+  const [writer] = useState(signedInUserId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const d = res.data;
@@ -346,7 +349,7 @@ export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: ()
     setBusy(true);
     setError(null);
     try {
-      apply(await tasksApi.comment(d.id, { body: comment.trim() }));
+      apply(await tasksApi.comment(d.id, { body: comment.trim(), ...(writer ? { forUserId: writer } : {}) }));
       setComment('');
     } catch (e) {
       setError(e);

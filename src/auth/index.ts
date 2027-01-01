@@ -130,6 +130,12 @@ export const tenantAuth = createAuthRealm<TenantMe>({
   onSignedIn: syncLocalTenantSession,
 });
 
+/**
+ * P11-C82: the person signed in now, for work that says whose it is (`forUserId`). Taken when the work begins, never when
+ * it is sent: the server refuses it (409 PERSON_MISMATCH) if somebody else has signed in meanwhile.
+ */
+export const signedInUserId = (): string | undefined => tenantAuth.getState().user?.user.id;
+
 /** Phase 4: mirror the server's effective authorization for the permission hooks (src/store/serverMe). */
 tenantAuth.store.subscribe((s) => {
   if (!isMockMode && s.status === 'anonymous' && useLiveTenant.getState().tenant) clearLiveSession();

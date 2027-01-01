@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { ApiError } from '@/api';
 import type { MapMarker } from '@/components/domain/SimulatedMap';
 import type { CalendarAnswer, CalendarDayAnswer, MapAnswer } from './types';
 import type { FilterOptions, FilterOptionsQuery } from '../types';
@@ -197,6 +198,38 @@ describe('CalendarPage', () => {
     show(<CalendarPage scope="MINE" />, '/me/calendar?month=2027-01');
     fireEvent.click(await screen.findByRole('button', { name: /try again|retry/i }));
     expect(await screen.findByTestId('cal-grid')).toBeInTheDocument();
+  });
+});
+
+describe('too much at once (429 TOO_MANY_RUNNING, P11-K81)', () => {
+  const tooMany = (scope: string) => new ApiError({ code: 'RATE_LIMITED', message: 'Too many cards are being calculated. Please wait a moment', status: 429, details: { reason: 'TOO_MANY_RUNNING', scope, max: 4, retryAfterSeconds: 1 } });
+  const MINE = 'You have several figures being calculated at the same time. Try again in a moment.';
+  const SERVER = 'Many figures are being calculated right now. Try again in a moment.';
+  const again = (words: string) => {
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/429|RATE_LIMITED|TOO_MANY/);
+    fireEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
+  };
+
+  it('the calendar says so calmly and asks again on the button only', async () => {
+    calls.calendar.mockRejectedValueOnce(tooMany('PERSON')).mockResolvedValue(calendarOf());
+    show(<CalendarPage scope="MINE" />, '/me/calendar?month=2027-01');
+    await screen.findByText(MINE);
+    expect(calls.calendar).toHaveBeenCalledTimes(1);
+    again(MINE);
+    await screen.findByTestId('cal-grid');
+    expect(screen.queryByText(MINE)).toBeNull();
+    expect(calls.calendar).toHaveBeenCalledTimes(2);
+  });
+
+  it('the map too, in the words for a full server', async () => {
+    calls.map.mockRejectedValueOnce(tooMany('SERVER')).mockResolvedValue({ date: '2027-01-06', bbox: null, omitted: [], layers: [{ layer: 'customers', total: 0, points: [], withoutPosition: { count: 0, items: [] } }] });
+    show(<MapPage scope="ORG" />, '/org/map?date=2027-01-06');
+    await screen.findByText(SERVER);
+    again(SERVER);
+    await screen.findByTestId('map');
+    expect(screen.queryByText(SERVER)).toBeNull();
+    expect(calls.map).toHaveBeenCalledTimes(2);
   });
 });
 

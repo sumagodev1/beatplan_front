@@ -5673,7 +5673,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Short-lived upload link for a new file (or a fresh link for a file still waiting: resume). 400 mime NOT_ALLOWED, sizeBytes TOO_LARGE { max }; 409 STORAGE_LIMIT_EXCEEDED { usedMb, limitMb }; 409 CONFLICT FILE_EXISTS */
+        /** Short-lived upload link for a new file (or a fresh link for a file still waiting: resume). 400 mime NOT_ALLOWED, sizeBytes TOO_LARGE { max }; 409 STORAGE_LIMIT_EXCEEDED { usedMb, limitMb }; 409 CONFLICT FILE_EXISTS; 409 PERSON_MISMATCH */
         post: operations["FilesController_presign"];
         delete?: never;
         options?: never;
@@ -6203,7 +6203,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Correction requests of the people in my scope */
+        /** Correction requests of the people in my scope (att.correction.approve or att.record.view); with att.correction.request alone only my own requests, 403 for the `userId` of another person */
         get: operations["AttendanceAdminController_list"];
         put?: never;
         /** Request a correction of my own attendance (att.correction.request), or on behalf of a person in my att.correction.approve scope (`userId`) */
@@ -6581,7 +6581,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload a batch of GPS samples (Idempotency-Key = batchId). Samples outside the work window are dropped and counted, never stored. 403 CONSENT_REQUIRED */
+        /** Upload a batch of GPS samples (Idempotency-Key = batchId). Samples outside the work window are dropped and counted, never stored. 403 CONSENT_REQUIRED; 409 PERSON_MISMATCH */
         post: operations["MobileTrackingController_batch"];
         delete?: never;
         options?: never;
@@ -6837,7 +6837,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** States of the published visit workflow (code, category, labels, colour) for filters */
+        /** States of the published visit workflow (code, category, labels, colour) for filters, then those of older versions that visits still have */
         get: operations["VisitsAdminController_states"];
         put?: never;
         post?: never;
@@ -8516,7 +8516,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Push offline outbox operations (max 100). One result per operation, same order. Idempotent by operationId. Already processed operations → DUPLICATE_ALREADY_PROCESSED (checked first). Inactive subscription → BLOCKED_BY_POLICY / SUBSCRIPTION_EXPIRED; module not enabled → BLOCKED_BY_POLICY / MODULE_NOT_ENABLED (not recorded: kept in the outbox, never lost). Phase 4: an operation outside the caller's permissions → BLOCKED_BY_POLICY / FORBIDDEN details.permission; disclosure not accepted → BLOCKED_BY_POLICY / FORBIDDEN details.reason LOCATION_DISCLOSURE (also not recorded). Phase 10: a build ≥ the platform setting deviceTimeRequiredFromBuild without deviceTime → 400 VALIDATION_FAILED [{ path: deviceTime, code: REQUIRED }]. */
+        /** Push offline outbox operations (max 100). One result per operation, same order. Idempotent by operationId. Already processed operations → DUPLICATE_ALREADY_PROCESSED (checked first). Inactive subscription → BLOCKED_BY_POLICY / SUBSCRIPTION_EXPIRED; module not enabled → BLOCKED_BY_POLICY / MODULE_NOT_ENABLED (not recorded: kept in the outbox, never lost). Phase 4: an operation outside the caller's permissions → BLOCKED_BY_POLICY / FORBIDDEN details.permission; disclosure not accepted → BLOCKED_BY_POLICY / FORBIDDEN details.reason LOCATION_DISCLOSURE (also not recorded). Phase 10: a build ≥ the platform setting deviceTimeRequiredFromBuild without deviceTime → 400 VALIDATION_FAILED [{ path: deviceTime, code: REQUIRED }]. P11-C82: forUserId of somebody else → 409 PERSON_MISMATCH, no operation was looked at. */
         post: operations["SyncController_push"];
         delete?: never;
         options?: never;
@@ -8786,7 +8786,7 @@ export interface components {
         };
         ErrorBody: {
             /** @enum {string} */
-            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE" | "EXPORT_NOT_READY" | "EXPORT_EXPIRED" | "EXPORT_SCOPE_CHANGED" | "REPORT_TIMEOUT" | "REPORT_BUILDING";
+            code: "UNAUTHENTICATED" | "TOKEN_EXPIRED" | "FORBIDDEN" | "CHANNEL_NOT_ALLOWED" | "SCOPE_VIOLATION" | "TENANT_SUSPENDED" | "SUBSCRIPTION_EXPIRED" | "ENTITLEMENT_NOT_AVAILABLE" | "MODULE_NOT_ENABLED" | "FEATURE_NOT_INCLUDED" | "USER_LIMIT_EXCEEDED" | "HIERARCHY_LIMIT_EXCEEDED" | "QUOTA_EXCEEDED" | "STORAGE_LIMIT_EXCEEDED" | "VALIDATION_FAILED" | "INVALID_TRANSITION" | "EVIDENCE_REQUIRED" | "CONFLICT" | "DUPLICATE" | "NOT_FOUND" | "RATE_LIMITED" | "FORCE_UPDATE_REQUIRED" | "MAINTENANCE_BLOCKED" | "DEVICE_NOT_ALLOWED" | "DEVICE_REVOKED" | "INTERNAL_ERROR" | "INVALID_CREDENTIALS" | "ACCOUNT_INACTIVE" | "ACCOUNT_LOCKED" | "DEVICE_LIMIT_REACHED" | "PASSWORD_POLICY_FAILED" | "DUPLICATE_SUSPECTED" | "IMPACT_CONFIRMATION_REQUIRED" | "EXCEEDS_PARENT" | "CONSENT_REQUIRED" | "INSUFFICIENT_BALANCE" | "EXPORT_NOT_READY" | "EXPORT_EXPIRED" | "EXPORT_SCOPE_CHANGED" | "REPORT_TIMEOUT" | "PERSON_MISMATCH" | "REPORT_BUILDING";
             message: string;
             details?: unknown;
             retryable: boolean;
@@ -10254,6 +10254,8 @@ export interface components {
             serverTime: string;
         };
         LocationDisclosureRequest: {
+            /** Format: uuid */
+            forUserId?: string;
             /** @enum {boolean} */
             accepted: true;
             textVersion: string;
@@ -10266,6 +10268,8 @@ export interface components {
             deviceAcceptedAt: string | null;
         };
         ProfileConfirmRequest: {
+            /** Format: uuid */
+            forUserId?: string;
             name?: string;
             email?: string;
             correction?: {
@@ -10395,12 +10399,16 @@ export interface components {
             rawRetentionDays: number;
         };
         TrackingConsentRequest: {
+            /** Format: uuid */
+            forUserId?: string;
             disclosureVersion: string;
             policyHash: string;
             /** Format: date-time */
             deviceAcceptedAt?: string;
         };
         TrackingBatch: {
+            /** Format: uuid */
+            forUserId?: string;
             /** Format: uuid */
             batchId: string;
             /** Format: date-time */
@@ -11441,6 +11449,15 @@ export interface components {
                 visit: components["schemas"]["WorkflowDefinition"];
                 task?: components["schemas"]["WorkflowDefinition"];
                 expense_claim?: components["schemas"]["WorkflowDefinition"];
+            };
+            workflowVersions?: {
+                visit: number;
+            };
+            olderWorkflows?: {
+                visit: {
+                    version: number;
+                    definition: components["schemas"]["WorkflowDefinition"];
+                }[];
             };
             hierarchy: components["schemas"]["UserHierarchySummary"];
             orgSettings: components["schemas"]["BootstrapOrgSettings"];
@@ -18305,6 +18322,8 @@ export interface components {
             capturedAt?: string;
             lat?: number;
             lng?: number;
+            /** Format: uuid */
+            forUserId?: string;
         };
         FileUploadTicket: {
             /** Format: uuid */
@@ -18431,6 +18450,7 @@ export interface components {
             checkOutLat?: number | null;
             checkOutLng?: number | null;
             purposeCode?: string | null;
+            workflowVersion?: number;
             /** @enum {string} */
             statusCategory?: "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED";
             source?: string;
@@ -19141,6 +19161,8 @@ export interface components {
             reason: string;
         };
         TaskCommentRequest: {
+            /** Format: uuid */
+            forUserId?: string;
             body: string;
             /** Format: uuid */
             clientId?: string;
@@ -19422,6 +19444,8 @@ export interface components {
             operations: components["schemas"]["SyncOperation"][];
             /** Format: date-time */
             deviceTime?: string;
+            /** Format: uuid */
+            forUserId?: string;
             unsent?: components["schemas"]["UnsentWork"];
         };
         /** @enum {string} */
@@ -20570,6 +20594,8 @@ export interface components {
             at: string | null;
         };
         RouteSharingRequest: {
+            /** Format: uuid */
+            forUserId?: string;
             textVersion: string;
             accepted: boolean;
             /** Format: date-time */

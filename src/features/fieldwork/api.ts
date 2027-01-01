@@ -215,7 +215,8 @@ export const tasksApi = {
     await post(`/admin/tasks/${enc(id)}/reassign`, body, S.taskRowSchema);
     return get(`/admin/tasks/${enc(id)}`, S.taskDetailSchema);
   },
-  comment: async (id: string, body: { body: string }) => {
+  /** `forUserId` (P11-C82): who wrote it; somebody else signed in meanwhile → 409 PERSON_MISMATCH, nothing stored. */
+  comment: async (id: string, body: { body: string; forUserId?: string }) => {
     await post(`/admin/tasks/${enc(id)}/comments`, body, S.taskRowSchema);
     return get(`/admin/tasks/${enc(id)}`, S.taskDetailSchema);
   },

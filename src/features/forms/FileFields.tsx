@@ -15,6 +15,7 @@ import { Eraser, Eye, FileText, RotateCcw, Save, Trash2, Upload, X } from 'lucid
 import { hasMessage, t, type MessageKey } from '@/i18n';
 import { Button, IconButton, Input, Progress, Spinner, useFieldContext } from '@/components/ui';
 import { cn, uuid } from '@/lib/utils';
+import { signedInUserId } from '@/auth';
 import { errorMessage } from '@/features/platform/errors';
 import { filesApi } from '@/features/fieldwork/api';
 import { useFileViewer } from '@/features/fieldwork/FileViewer';
@@ -110,6 +111,8 @@ interface Pending {
   key: string;
   name: string;
   file: File;
+  /** Who picked it (P11-C82). */
+  forUserId?: string;
   /** The bytes sent (a photo after re-encoding), kept so a retry sends the same file. */
   blob?: File;
   /** Server file id once presigned: a retry resumes it instead of leaving a PENDING_UPLOAD row (code review LOW 11). */
@@ -277,6 +280,7 @@ export function FileField({
         fileName: blob.name || item.name,
         signal: item.ctrl.signal,
         fileId: item.fileId,
+        forUserId: item.forUserId,
         onFileId: (fid) => patch(item.key, { fileId: fid }),
         onProgress: (fr) => patch(item.key, { progress: fr }),
       });
@@ -307,7 +311,7 @@ export function FileField({
       const bad = precheck(file, rule);
       if (bad) out.push(`${file.name}: ${precheckText(bad)}`);
       else if (accepted.length >= room) out.push(`${file.name}: ${t('upload.maxReached', { max })}`);
-      else accepted.push({ key: uuid(), name: file.name, file, progress: 0, state: 'uploading', error: null, ctrl: new AbortController() });
+      else accepted.push({ key: uuid(), name: file.name, file, forUserId: signedInUserId(), progress: 0, state: 'uploading', error: null, ctrl: new AbortController() });
     }
     setIssues(out);
     if (!accepted.length) return;

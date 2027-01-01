@@ -386,6 +386,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     case 'DUPLICATE_SUSPECTED':
     case 'IMPACT_CONFIRMATION_REQUIRED':
       return { code: e.code, title: title(e.code), message: t(key(`err.${e.code}`)) };
+    case 'PERSON_MISMATCH':
+      return { code: e.code, tone: 'warning', title: title(e.code), message: t('err.PERSON_MISMATCH') };
     case 'NOT_FOUND':
       return { code: e.code, title: title(e.code), message: t('err.NOT_FOUND') };
     case 'FORBIDDEN':

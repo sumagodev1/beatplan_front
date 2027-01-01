@@ -5,14 +5,14 @@
  * views audited, visits with their plan origin, tasks to people or a team (no self-close), claims with item
  * adjustments, policies, the team live tree, files and the direct reassignment of a waiting carry-forward.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { z } from 'zod';
 import { createHttpClient, createMockServer } from '@/api';
 import { seedPlatform } from '@/data/seed/platform';
 import { usePlatform } from '@/store/platform';
 import { useSession } from '@/store/session';
 import { getWs } from '@/store/workspaces';
-import { authzOf, installRbacMock } from '@/features/rbac/mock';
+import { authzOf, installRbacMock, mockRbacState } from '@/features/rbac/mock';
 import { installPlatformMock } from '@/features/platform/mock';
 import { installHierarchyMock } from '@/features/hierarchy/mock';
 import { installStudioMock } from '@/features/studio/mock';
@@ -630,5 +630,52 @@ describe('Phase 11 §13.B1 in the mock (beatplan_back faa4eb9)', () => {
       ['targets.shortfallPoints', 20],
       ['targets.shortfallFromElapsedPct', 50],
     ]);
+  });
+});
+
+/** Server branch phase-11-back-three-join: the rules the web relies on. */
+describe('whose work it is, own corrections, older visit states', () => {
+  const OTHER = '00000000-0000-4000-8000-000000000001';
+  const state = async () => {
+    await api.get('/admin/visits/states'); // fills the sample state
+    return mockFieldworkState().tenants.ten_nova!;
+  };
+  it('P11-C82: a file or a comment of somebody else is refused and nothing is stored; of the person signed in it is taken', async () => {
+    const file = { purpose: 'FORM_FILE', mime: 'image/png', sizeBytes: 10, sha256: 'a'.repeat(64) };
+    expect(await fail(api.post('/files/presign-upload', { ...file, forUserId: OTHER }))).toMatchObject({ code: 'PERSON_MISMATCH', status: 409 });
+    expect((await api.post('/files/presign-upload', { ...file, forUserId: admin })).data).toMatchObject({ status: 'PENDING_UPLOAD' });
+    const task = (await state()).tasks[0];
+    const before = task.comments;
+    expect(await fail(api.post(`/admin/tasks/${task.id}/comments`, { body: 'Hello', forUserId: OTHER }))).toMatchObject({ code: 'PERSON_MISMATCH' });
+    expect(task.comments).toBe(before);
+    await api.post(`/admin/tasks/${task.id}/comments`, { body: 'Hello', forUserId: admin });
+    expect(task.comments).toBe(before + 1);
+  });
+
+  it('P11-B212: who may only ask for corrections sees the own ones; the id of anybody else is refused', async () => {
+    caller = { ...caller, userId: field };
+    const team = ['att.correction.approve', 'att.record.view'];
+    const rbac = mockRbacState().tenants.ten_nova!;
+    const before = rbac.inactiveGenerated;
+    rbac.inactiveGenerated = [...(before ?? []), ...team];
+    onTestFinished(() => void (rbac.inactiveGenerated = before));
+    expect(authzOf('ten_nova', field).permissions).toContain('att.correction.request');
+    const own = await get('/admin/attendance/corrections?pageSize=100', z.array(S.correctionRowSchema));
+    expect(own.length).toBeGreaterThan(0);
+    expect(new Set(own.map((r) => r.userId))).toEqual(new Set([field]));
+    expect(await get(`/admin/attendance/corrections?userId=${field}&pageSize=100`, z.array(S.correctionRowSchema))).toEqual(own);
+    expect(await fail(api.get(`/admin/attendance/corrections?userId=${admin}`))).toMatchObject({ code: 'FORBIDDEN', details: { anyOf: team } });
+  });
+
+  it('P11-C78: a state of an older workflow version is named after the published ones while a visit has it', async () => {
+    const states = () => get('/admin/visits/states', z.array(S.visitStateSchema));
+    expect((await states()).map((x) => x.code)).not.toContain('FINISHED');
+    const visit = (await state()).visits.find((v) => v.status === 'COMPLETED')!;
+    visit.status = 'FINISHED';
+    const all = await states();
+    expect(all.at(-1)).toMatchObject({ code: 'FINISHED', category: 'DONE', initial: false });
+    expect(all.filter((x) => x.initial)).toHaveLength(1);
+    const rows = await get(`/admin/visits?date=${visit.date}&status=FINISHED`, z.array(S.visitRowSchema));
+    expect(rows.map((r) => r.id)).toEqual([visit.id]);
   });
 });

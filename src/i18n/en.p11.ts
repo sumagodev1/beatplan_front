@@ -12,6 +12,7 @@ export const enP11 = {
   // P11-B182: a night shift belongs to the day on which it began
   'p11.att.nextDay': 'Next day, {date}',
   // P11-K75 (B5): visits moved to another day and rejected unplanned visits
+  'p11.vis.olderState': '{state} (earlier workflow)',
   'p11.vis.moved': 'Moved to another day',
   'p11.vis.rejected': 'and {n} rejected, not counted',
   'p11.vis.rejected.one': 'and {n} rejected, not counted',
@@ -624,6 +625,8 @@ export const enP11 = {
   'err.EXPORT_SCOPE_CHANGED.title': 'Your access has changed',
   'err.EXPORT_SCOPE_CHANGED': 'What you may see has changed, so this file was removed. Create it again.',
   'err.RATE_LIMITED.title': 'Please wait',
+  'err.PERSON_MISMATCH.title': 'Somebody else is signed in now',
+  'err.PERSON_MISMATCH': 'This was started by another person, and somebody else has signed in here since. Nothing was saved, and it is not sent again by itself. Reload the page to go on.',
   'err.RATE_LIMITED.TOO_MANY_RUNNING': 'You have several figures being calculated at the same time. Try again in a moment.',
   'err.RATE_LIMITED.TOO_MANY_RUNNING.SERVER': 'Many figures are being calculated right now. Try again in a moment.',
   'err.RATE_LIMITED.TOO_MANY_WAITING': '{max} of your exports are already waiting. Start this one when one of them is finished.',

@@ -9,7 +9,7 @@
  * the network (same steps, same states).
  */
 import { z } from 'zod';
-import { tenantAuth } from '@/auth';
+import { signedInUserId, tenantAuth } from '@/auth';
 import { ApiError } from '@/api';
 import { fileMetaSchema, type FileMeta } from '@/features/fieldwork/schemas';
 
@@ -182,6 +182,8 @@ export interface UploadOptions {
   fileId?: string;
   /** Called with the server's file id as soon as it is known, so a retry can resume it (code review LOW 11). */
   onFileId?: (fileId: string) => void;
+  /** Whose file it is: the person signed in when it was picked (default: when the upload begins). */
+  forUserId?: string;
 }
 
 /**
@@ -190,6 +192,7 @@ export interface UploadOptions {
  */
 export async function uploadBlob(blob: Blob, o: UploadOptions): Promise<FileMeta> {
   const progress = o.onProgress ?? (() => {});
+  const forUserId = o.forUserId ?? signedInUserId();
   const cancelled = () => {
     if (o.signal?.aborted) throw new UploadCancelled();
   };
@@ -200,7 +203,7 @@ export async function uploadBlob(blob: Blob, o: UploadOptions): Promise<FileMeta
     (
       await tc().post(
         '/files/presign-upload',
-        { ...(fileId ? { fileId } : {}), purpose: o.purpose, mime: blob.type || 'application/octet-stream', sizeBytes: blob.size, sha256, fileName: o.fileName.slice(0, 255) },
+        { ...(fileId ? { fileId } : {}), purpose: o.purpose, mime: blob.type || 'application/octet-stream', sizeBytes: blob.size, sha256, fileName: o.fileName.slice(0, 255), ...(forUserId ? { forUserId } : {}) },
         { schema: uploadTicketSchema },
       )
     ).data;

@@ -18,6 +18,11 @@ import { atLicenceLimit, roleChoices } from '@/portals/org/Users';
 import { tn } from '@/i18n';
 
 describe('platformErrorView', () => {
+  it('PERSON_MISMATCH (P11-C82) says in plain words that somebody else is signed in now and nothing was saved', () => {
+    const v = platformErrorView(new ApiError({ code: 'PERSON_MISMATCH', message: 'x', status: 409 }));
+    expect(v).toMatchObject({ tone: 'warning', title: 'Somebody else is signed in now' });
+    expect(v.message).toMatch(/Nothing was saved.*not sent again by itself.*Reload the page/);
+  });
   it('maps limit errors to stable messages with an upgrade hint', () => {
     const v = platformErrorView(new ApiError({ code: 'USER_LIMIT_EXCEEDED', message: 'x', status: 409, details: { key: 'max_users', limit: 5, used: 5 } }));
     expect(v.code).toBe('USER_LIMIT_EXCEEDED');

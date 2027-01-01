@@ -22,7 +22,7 @@ import { platformApi, type PageResult } from './api';
 /* ---------------- states ---------------- */
 export function LoadingState({ label }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3" role="status" aria-live="polite">
+    <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-ink-3" role="status" aria-live="polite" data-loading="">
       <Spinner /> {label ?? t('common.loading')}
     </div>
   );

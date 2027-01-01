@@ -458,7 +458,7 @@ const READING: { portal: Portal; guide: string; steps: [string, string][] }[] = 
   { portal: 'ORG', guide: 'calendar', steps: [['view', id('cal-view')], ['who', id('cal-subject')], ['layers', id('cal-layers')], ['day', id('cal-grid')]] },
   { portal: 'MANAGER', guide: 'map', steps: [['day', id('map-date')], ['layers', id('map-layers')], ['area', id('map-area')], ['list', id('map-list')]] },
   { portal: 'EMPLOYEE', guide: 'myCalendar', steps: [['view', id('cal-view')], ['layers', id('cal-layers')], ['day', id('cal-grid')]] },
-  { portal: 'ORG', guide: 'board', steps: [['period', id('board-top')], ['cards', id('board')], ['mine', id('board-arrange')]] },
+  { portal: 'ORG', guide: 'board', steps: [['period', id('board-top')], ['cards', id('board')], ['targets', id('board')], ['mine', id('board-arrange')]] },
   { portal: 'EMPLOYEE', guide: 'board', steps: [['period', id('board-top')], ['cards', id('board')], ['mine', id('board-arrange')]] },
   { portal: 'ORG', guide: 'achievement', steps: [['tab', '[role="tab"][data-tab="achievement"]'], ['who', id('p8-achievement-node')], ['read', id('p8-achievement')]] },
   { portal: 'MANAGER', guide: 'performance', steps: [['period', id('period-picker')], ['filters', id('perf-filters')], ['read', id('perf-people')]] },

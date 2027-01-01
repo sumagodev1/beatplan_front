@@ -698,9 +698,15 @@ function ReportChart({ a, f }: { a: ReportResult; f: CellFormat }) {
 /** Which columns the run asks for; none chosen = the report's default columns. */
 function ColumnChooser({ def, chosen, onChange }: { def: Pick<ReportDefinition, 'columns' | 'defaultColumns'>; chosen: string[] | null; onChange: (cols: string[] | null) => void }) {
   const current = chosen ?? def.defaultColumns;
+  const list = useRef<HTMLFieldSetElement>(null);
   const toggle = (k: string) => {
     const next = current.includes(k) ? current.filter((x) => x !== k) : def.columns.map((c) => c.key).filter((x) => x === k || current.includes(x));
     if (next.length) onChange(next);
+  };
+  const resetColumns = () => {
+    // the button goes away with the choice: the keyboard stays in the list
+    list.current?.querySelector<HTMLElement>('input:not([disabled])')?.focus();
+    onChange(null);
   };
   return (
     <Popover
@@ -712,7 +718,7 @@ function ColumnChooser({ def, chosen, onChange }: { def: Pick<ReportDefinition, 
         </Button>
       )}
     >
-      <fieldset className="p-3">
+      <fieldset ref={list} className="p-3">
         <legend className="mb-1 text-xs font-semibold text-ink-2">{t('insights.reports.columnsTitle')}</legend>
         {def.columns.map((c) => (
           <div key={c.key} className="py-0.5">
@@ -720,7 +726,7 @@ function ColumnChooser({ def, chosen, onChange }: { def: Pick<ReportDefinition, 
           </div>
         ))}
         {chosen && (
-          <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => onChange(null)} className="mt-2">
+          <Button size="xs" variant="ghost" icon={RotateCcw} onClick={resetColumns} className="mt-2" data-testid="report-columns-default">
             {t('insights.reports.columnsDefault')}
           </Button>
         )}

@@ -353,8 +353,8 @@ export function Popover({ trigger, children, align = 'end', width = 320, open: c
   useEffect(() => {
     const [node, button] = [panel.current, anchor.current];
     if (!placed || !node) return;
-    // a field with autoFocus keeps it
-    if (!node.contains(document.activeElement)) (focusables(node)[0] ?? node).focus({ preventScroll: true });
+    // a field with autoFocus keeps it; while the content still loads, the list itself waits: Tab then goes to its first line
+    if (!node.contains(document.activeElement)) ((node.querySelector('[aria-busy="true"], [data-loading]') ? null : focusables(node)[0]) ?? node).focus({ preventScroll: true });
     return () => {
       // the focus went with the list; a click elsewhere or the next page has set its own
       if (document.activeElement === document.body || document.activeElement === null) button?.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true });
@@ -381,6 +381,7 @@ export function Popover({ trigger, children, align = 'end', width = 320, open: c
       e.stopPropagation(); // closes the list only, not a dialog around its button
       setOpen(false);
     } else if (e.key === 'Tab') {
+      e.stopPropagation(); // a dialog around the button would take the focus to its own first field
       const items = focusables(e.currentTarget);
       const edge = e.shiftKey ? items[0] : items.at(-1);
       if (edge && document.activeElement !== edge && document.activeElement !== e.currentTarget) return;

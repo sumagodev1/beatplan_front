@@ -787,7 +787,7 @@ export const enP8 = {
   'p8.close.closeHint': 'Closes the week {range}. This cannot be undone:',
   'p8.close.step.flag': 'Still-planned {visits} of the week become pending.',
   'p8.close.step.freeze': 'Each person’s figures are frozen; later changes do not alter them.',
-  'p8.close.step.carry': 'Open missed ({missed}) and pending ({pending}) work moves to the same weekday of the week after, with its history. If that day is past or a day off, it moves to the next working day, today at the earliest. Work of inactive people or {customers} stays open.',
+  'p8.close.step.carry': 'Open missed ({missed}) and pending ({pending}) work moves to the same weekday of the week after, with its history. If that day is past or a day off, it moves to the next working day, today at the earliest. Work of inactive people or {customers}, and work that waits for an approval, stays open.',
   'p8.close.step.plans': 'Running plans of the week are completed.',
   'p8.close.closedDone': 'Week closed: {flagged} flagged pending, {carried} carried forward, {plansText}.',
   'p8.close.ready': 'Ready to close: {missed} missed and {pending} pending {visits} will be carried forward.',

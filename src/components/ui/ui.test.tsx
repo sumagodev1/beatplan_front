@@ -6,7 +6,8 @@ import { Plus, Settings } from 'lucide-react';
 import { Button, IconButton } from './Button';
 import { DataTable, type Column } from './DataTable';
 import { Field, Input, MultiSelect } from './Form';
-import { Dialog, Drawer } from './Overlay';
+import { LoadingState } from '@/features/platform/ui';
+import { Dialog, Drawer, Popover } from './Overlay';
 
 describe('Button', () => {
   it('renders as a non-submitting button and fires onClick', async () => {
@@ -248,5 +249,56 @@ describe('MultiSelect', () => {
       </Field>,
     );
     expect(screen.getByRole('button', { name })).toHaveAccessibleDescription('Where the person works');
+  });
+});
+
+describe('Popover', () => {
+  // jsdom has no layout: everything counts as visible
+  const visible = () => vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  const list = (children: React.ReactNode) => (
+    <Popover trigger={(p) => <button {...p}>List</button>}>
+      <div>{children}</div>
+    </Popover>
+  );
+
+  it('inside a dialog: Tab walks through the list, closes it at the end and gives the focus back to its button', async () => {
+    const rects = visible();
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} title="Filter">
+        <input aria-label="First field" />
+        {list(
+          <>
+            <button>One</button>
+            <button>Two</button>
+          </>,
+        )}
+      </Dialog>,
+    );
+    await user.click(screen.getByRole('button', { name: 'List' }));
+    expect(screen.getByRole('button', { name: 'One' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Two' })).toHaveFocus();
+    await user.tab();
+    expect(screen.queryByRole('button', { name: 'Two' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'List' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'List' }));
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    rects.mockRestore();
+  });
+
+  it('while its content loads the list itself has the focus, and Tab goes to the first line that arrived', async () => {
+    const rects = visible();
+    const user = userEvent.setup();
+    const last = <a href="/all">All of them</a>;
+    const view = render(list([<LoadingState key="w" />, <span key="l">{last}</span>]));
+    await user.click(screen.getByRole('button', { name: 'List' }));
+    expect(screen.getByRole('link', { name: 'All of them' })).not.toHaveFocus();
+    view.rerender(list([<button key="w">First message</button>, <span key="l">{last}</span>]));
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'First message' })).toHaveFocus();
+    rects.mockRestore();
   });
 });

@@ -85,6 +85,35 @@ afterEach(() => {
 });
 
 describe('page', () => {
+  it('the cards of targets: types by name, none ticked means all, a type switched off can be seen and taken away', async () => {
+    vi.spyOn(masterOptionsApi, 'values').mockResolvedValue({ values: [{ code: 'SALES', labels: L('Sales') }, { code: 'VISIT', labels: L('Calls') }] } as never);
+    const KINDS = { key: 'types', type: 'KINDS', labels: L('Type of target'), options: ['SALES', 'VISIT'], min: 0, default: [] };
+    const ONE = { key: 'type', type: 'CHOICE', labels: L('Type of target'), options: ['SALES', 'VISIT'], default: null };
+    const t = {
+      ...T,
+      widgets: [
+        { ...T.widgets[0], id: 'a', widget: 'target_achievement', config: { types: ['OLD'] } },
+        { ...T.widgets[0], id: 'b', widget: 'target_trend', config: { type: 'VISIT' } },
+      ],
+      catalogue: [
+        { widget: 'target_achievement', labels: L('Targets'), requires: [], module: null, fields: [KINDS] },
+        { widget: 'target_trend', labels: L('Targets by month'), requires: [], module: null, fields: [ONE] },
+      ],
+    };
+    const { api } = setup({ template: vi.fn(async () => t) });
+    fireEvent.click(await screen.findByTestId('dash-card-0'));
+    expect(await screen.findByText('Nothing ticked: all of them.')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'A type that is no longer used' }));
+    fireEvent.click(screen.getByTestId('dash-card-1'));
+    const select = await screen.findByRole('combobox', { name: /Type of target/ });
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['The first type of the list', 'Sales', 'Calls']);
+    fireEvent.change(select, { target: { value: 'SALES' } });
+    fireEvent.click(screen.getByTestId('dash-save'));
+    await confirm();
+    await waitFor(() => expect(api.updateTemplate).toHaveBeenCalled());
+    const body = (api.updateTemplate.mock.calls[0] as unknown as [string, { widgets: { config: unknown }[] }])[1];
+    expect(body.widgets.map((w) => w.config)).toEqual([{ types: [] }, { type: 'SALES' }]);
+  });
   it('moves and switches off a card, then saves the whole list with version and reason', async () => {
     const { api } = setup();
     await screen.findByTestId('dash-cards');

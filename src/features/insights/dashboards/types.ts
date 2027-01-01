@@ -2,7 +2,7 @@
  * Phase 11 W3: dashboards from the server (B5, PHASE11_CONTRACT §3, §8.2). The shapes are the generated ones of
  * docs/openapi.json (phase-11-back-b5 f11bfef); only the lists the web needs at run time are written here, and they are
  * checked against the generated enums. Titles of cards and names of figures come from the server with the
- * organization's words already in them and are shown as they come. The data of the target cards follows with B4b.
+ * organization's words already in them and are shown as they come.
  */
 import type { components } from '@/api/generated/schema';
 
@@ -15,7 +15,6 @@ export const WIDGET_SIZES = ['S', 'M', 'L', 'FULL'] as const;
 export type WidgetSize = (typeof WIDGET_SIZES)[number];
 export const DASHBOARD_SURFACES = ['WEB', 'MOBILE', 'BOTH'] as const;
 export type DashboardSurface = (typeof DASHBOARD_SURFACES)[number];
-/** `target_achievement` and `target_trend` have no card here yet: the title stands with "unknown card" (GAPS, P11-B217). */
 export const WIDGETS = [
   'kpi_row',
   'org_counts',
@@ -68,7 +67,7 @@ export type DashboardChoiceRequest = Gen['DashboardChoiceRequest'];
 export type WidgetDataRequest = Omit<Gen['WidgetDataRequest'], 'page'> & { page?: number };
 /** POST /dashboards/widgets/:id/data: `widget` says which shape `data` has. */
 export type WidgetData = Gen['WidgetData'];
-/** A widget the server answers data for (target_achievement and target_trend: not in the generated types yet, GAPS, P11-B217). */
+/** A widget the server answers data for. */
 export type DataWidget = WidgetData['widget'];
 /** The shape of `data` of one widget. */
 export type WidgetDataOf<W extends DataWidget> = Extract<WidgetData, { widget: W }>['data'];
@@ -87,6 +86,8 @@ export type WidgetAlerts = Gen['WidgetAlerts'];
 export type WidgetLiveMap = Gen['WidgetLiveMap'];
 export type WidgetMyBeat = Gen['WidgetMyBeat'];
 export type WidgetMyTarget = Gen['WidgetMyTarget'];
+export type WidgetTargetAchievement = Gen['WidgetTargetAchievement'];
+export type WidgetTargetTrend = Gen['WidgetTargetTrend'];
 export type WidgetMyPending = Gen['WidgetMyPending'];
 export type WidgetMyAttendance = Gen['WidgetMyAttendance'];
 

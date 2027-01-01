@@ -90,7 +90,7 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar portal={portal} menuOpen={mobileOpen} onMenu={() => setMobileOpen(true)} />
         <Banners portal={portal} />
-        <main id="main" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto focus:outline-none">
+        <main id="main" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto focus:outline-none">
           <div className="mx-auto w-full max-w-[1480px] px-4 py-5 sm:px-6 lg:px-8">
             {isSA ? (
               <>

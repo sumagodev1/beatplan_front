@@ -4,14 +4,15 @@
  * - templates by `match` (key, scope of that key, limited depth, role template), active and on the WEB surface, by
  *   priority; nobody is without one (EMPLOYEE);
  * - a card is shown when its catalogue keys and module are held, plus the organization's extra keys; a card about
- *   figures when one of its figures may be seen; cards still waiting (targets, B4b) are in no layout;
+ *   figures when one of its figures may be seen;
  * - my choice: ids that are no card of mine are refused (NOT_IN_LIST, DUPLICATE); cards not named follow in the
  *   organization's order;
  * - a card's data: everything is checked again, whatever is wrong is 404; filters the card cannot use come back in
  *   `filterIgnored`; settings in the request are 400 (strict);
  * - the organization's settings: version (409 CONFLICT), reason, at most `maxWidgets` cards, reset to the default.
  * Figures come from the figures mock (POST /kpis/values, /kpis/breakdown), work cards from the field-work records.
- * Cards whose records the web mock does not hold (approvals, exceptions, replanning, issues, the live map, targets)
+ * The cards of targets (P11-B217) ask the planning mock's achievement route, as the server asks its own service.
+ * Cards whose records the web mock does not hold (approvals, exceptions, replanning, issues, the live map, my target)
  * answer their shape with nothing in it (P11-W83).
  */
 import { loadJSON, saveJSON } from '@/store/persist';
@@ -21,8 +22,13 @@ import { orgDayOf } from '@/lib/time';
 import { mockEnabledModules, mockTenantUsers } from '@/features/platform/mock';
 import { authzOf, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockFieldRecords } from '@/features/fieldwork/mock';
+import { mockPrimaryNodeOf, mockSubtreeNodeIds, mockTreeNodes } from '@/features/hierarchy/mock';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
+import { achievementRule, achievementTone, type KpiLimits } from '@/features/planning/policy';
 import { EXCEPTION_KINDS } from '@/features/planning/schemas';
+import type { Tone } from '@/types';
+import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
+import { presetDays } from '../period';
 import { PERIOD_PRESETS, type Period } from '../types';
 import { mockKpiState } from '../mock';
 import { mockMasterValues } from '@/features/studio/mock';
@@ -42,6 +48,7 @@ import {
   type TemplateWidget,
   type WidgetKey,
   type WidgetSize,
+  type WidgetTargetAchievement,
 } from './types';
 
 type Caller = { tenantId: string; userId: string };
@@ -121,7 +128,6 @@ type Entry = {
   own?: true;
   codes?: (config: Record<string, unknown>) => string[];
   period?: true;
-  waits?: true;
 };
 const PEOPLE: DashboardFilter[] = ['nodeId', 'territoryNodeId', 'teamId', 'userId'];
 const ALL: DashboardFilter[] = [...PEOPLE, 'customerId'];
@@ -184,18 +190,23 @@ const CATALOGUE: Record<WidgetKey, Entry> = {
     requires: [P.target],
     module: 'targets',
     filters: PEOPLE,
-    fields: [{ key: 'periodKind', type: 'CHOICE', labels: L('Period', 'अवधि', 'कालावधी'), options: ['MONTH', 'WEEK'] }],
+    fields: [
+      { ...F.targetType, key: 'types', type: 'KINDS', min: 0 },
+      { key: 'periodKind', type: 'CHOICE', labels: L('Period', 'अवधि', 'कालावधी'), options: ['MONTH', 'WEEK'] },
+    ],
     defaults: { types: [], periodKind: 'MONTH' },
-    waits: true,
+    period: true,
   },
   target_trend: {
     labels: L('Targets by month', 'महीनेवार लक्ष्य', 'महिन्यानुसार लक्ष्ये'),
     requires: [P.target],
     module: 'targets',
     filters: PEOPLE,
-    fields: [{ key: 'months', type: 'INT', labels: L('Months', 'महीने', 'महिने'), min: 3, max: 12 }],
+    fields: [
+      { ...F.targetType, key: 'type' },
+      { key: 'months', type: 'INT', labels: L('Months', 'महीने', 'महिने'), min: 3, max: 12 },
+    ],
     defaults: { type: null, months: 6 },
-    waits: true,
   },
   node_comparison: {
     labels: L('Comparison', 'तुलना', 'तुलना'),
@@ -274,6 +285,34 @@ const CATALOGUE: Record<WidgetKey, Entry> = {
   my_pending_work: ownCard(L('My pending work', 'मेरा बाकी काम', 'माझे प्रलंबित काम'), null),
   my_attendance: ownCard(L('My attendance', 'मेरी उपस्थिति', 'माझी उपस्थिती'), 'attendance'),
 };
+
+/** Settings whose options are the organization's types of target. */
+const TARGET_TYPE_FIELDS: ReadonlySet<string> = new Set(['targetType', 'type', 'types']);
+const targetTypes = (tenantId: string) => mockMasterValues(tenantId, 'target_type').filter((x) => x.active);
+
+/** An item of the achievement route: the judgement is added by the card. */
+type TargetItem = Omit<WidgetTargetAchievement['items'][number], 'direction' | 'level'>;
+type TargetAnswer = { periodStart: string; periodEnd: string; subjectName: string | null; frozen: boolean; items: TargetItem[] };
+const TONE_LEVEL: Partial<Record<Tone, 'GOOD' | 'WARN' | 'LOW'>> = { green: 'GOOD', amber: 'WARN', red: 'LOW' };
+const round2 = (n: number) => Math.round(n * 100) / 100;
+/** The item of one type; several owners are added up as the server does (`sumOfTargets`): a mean cannot be added. */
+function together(parts: readonly TargetItem[][], code: string, sum: boolean): TargetItem | null {
+  const list = parts.flatMap((p) => p.filter((i) => i.typeCode === code));
+  const first = list[0];
+  if (!first) return null;
+  const explained = (i: TargetItem): TargetItem => (i.achievementPct === null && !i.reason ? { ...i, reason: 'NO_BASE' } : i);
+  if (!sum) return explained(first);
+  const none = { typeCode: code, type: first.type, target: null, planned: null, actual: null, gap: null, achievementPct: null };
+  if (first.type.aggregation === 'AVG') return { ...none, reason: 'NO_BASE' };
+  const total = (key: 'target' | 'planned' | 'actual') => {
+    const known = list.flatMap((i) => i[key] ?? []);
+    return known.length ? round2(known.reduce((a, b) => a + b, 0)) : null;
+  };
+  const [target, actual] = [total('target'), total('actual')];
+  const gap = target === null || actual === null ? null : round2(target - actual);
+  const pct = target && actual !== null ? round2((actual / target) * 100) : null;
+  return explained({ ...none, target, planned: total('planned'), actual, gap, achievementPct: pct !== null && gap! > 0 ? Math.min(pct, 99.99) : pct });
+}
 
 /* ───────────── the templates (server: dashboards/defaults.ts) ───────────── */
 
@@ -502,7 +541,7 @@ const countsFor = (w: TemplateWidget, v: Viewer) => (w.config.counts as CountKey
 
 function shows(w: TemplateWidget, t: MTemplate, v: Viewer): boolean {
   const e = CATALOGUE[w.widget];
-  if (!w.enabled || e.waits || w.surface === 'MOBILE') return false;
+  if (!w.enabled || w.surface === 'MOBILE') return false;
   if (!w.extraPermissions.every((k) => v.permissions.has(k))) return false;
   if (!moduleOn(v, e.module)) return false;
   if (!e.own && !surfacesOf(t, v).length) return false;
@@ -658,6 +697,57 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     return new Set(all.filter((u) => !f.userId || u.id === f.userId).map((u) => u.id));
   };
 
+  /** Direction and level of a percentage, by the limits of the KPI settings (server: `judged`, P11-B220). */
+  async function judging(req: MockRequest) {
+    const headers = new Headers(req.headers);
+    headers.delete('Idempotency-Key');
+    const res = await server.fetch('/api/v1/kpis?own=true', { headers });
+    const list = res.ok ? ((await res.json()) as { data: { items: KpiLimits[] } }).data.items : undefined;
+    return (pct: number | null, kpiKey: string | null) => {
+      const rule = achievementRule(list, kpiKey);
+      const level = pct === null ? undefined : TONE_LEVEL[achievementTone(pct, rule)];
+      return { direction: rule.lowerIsBetter ? ('DOWN' as const) : ('UP' as const), ...(level ? { level } : {}) };
+    };
+  }
+
+  /** Whose targets a card shows and their items: one node or person, else the sum of the chosen people (P11-B217). */
+  async function targetsOf(req: MockRequest, v: Viewer, t: MTemplate, w: TemplateWidget, f: Partial<Record<DashboardFilter, string>>, periodKind: 'WEEK' | 'MONTH', date: string) {
+    const ask = async (who: Record<string, string>) => {
+      const q = new URLSearchParams({ periodKind, date, ...who });
+      const headers = new Headers(req.headers);
+      headers.delete('Idempotency-Key');
+      const res = await server.fetch(`/api/v1/admin/targets/achievement?${q}`, { headers });
+      if (!res.ok) throw notFound();
+      return ((await res.json()) as { data: TargetAnswer }).data;
+    };
+    const given = Object.keys(f);
+    const name = (id: string) => mockTenantUsers(v.tenantId).find((u) => u.id === id)?.name ?? '';
+    const head = (a: TargetAnswer) => ({ from: a.periodStart, to: a.periodEnd, closed: a.frozen });
+    const one = async (kind: 'NODE' | 'USER' | 'ME', id: string) => {
+      const a = await ask(kind === 'NODE' ? { nodeId: id } : { userId: id });
+      return { of: { kind, id, name: a.subjectName ?? name(id) }, sum: false, ...head(a), parts: [a.items] };
+    };
+    if (given.length === 1 && f.userId) return one(f.userId === v.userId ? 'ME' : 'USER', f.userId);
+    if (given.length === 1 && f.nodeId) return one('NODE', f.nodeId);
+    const visible = people(v, t, w, f);
+    if (!given.length) {
+      const all = mockVisibleUsers(v.tenantId, v.userId, [P.target]) === 'ALL';
+      const node = all ? mockTreeNodes(v.tenantId, REPORTING_TREE).find((n) => n.parentId === null)?.id : mockPrimaryNodeOf(v.tenantId, v.userId, REPORTING_TREE);
+      return node ? one('NODE', node) : one('ME', v.userId);
+    }
+    const core = mockOrgCoreTenant(v.tenantId);
+    const below = (tree: string, id: string | undefined) => (u: string) => {
+      const at = id ? mockPrimaryNodeOf(v.tenantId, u, tree) : null;
+      return !id || (at !== null && mockSubtreeNodeIds(v.tenantId, id).has(at));
+    };
+    const inTeam = (u: string) => !f.teamId || core.members.some((m) => m.teamId === f.teamId && m.userId === u && !m.effectiveTo);
+    const chosen = [...visible].filter((u) => below(REPORTING_TREE, f.nodeId)(u) && below(TERRITORY_TREE, f.territoryNodeId)(u) && inTeam(u));
+    const answers: TargetAnswer[] = [];
+    for (const u of chosen) answers.push(await ask({ userId: u }));
+    const any = answers[0] ?? (await ask({ userId: v.userId }));
+    return { of: { kind: 'PEOPLE' as const }, sum: true, ...head(any), parts: answers.map((a) => a.items).filter((x) => x.length) };
+  }
+
   async function dataOf(
     req: MockRequest,
     v: Viewer,
@@ -805,10 +895,47 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
         return { points: [], total: 0 };
       case 'my_target':
         return { periodKind: 'MONTH', from: `${today.slice(0, 7)}-01`, to: today, items: [] };
-      // their data comes with B4b; `shows` keeps them out of every layout until then
-      case 'target_achievement':
-      case 'target_trend':
-        throw notFound();
+      case 'target_achievement': {
+        const range = 'preset' in period ? presetDays(period.preset, today, 1) : 'from' in period ? period : { from: today, to: today };
+        const last = range.to > today && range.from <= today ? today : range.to;
+        const kind = w.config.periodKind === 'WEEK' ? 'WEEK' : 'MONTH';
+        const own = Array.isArray(w.config.types) ? (w.config.types as string[]) : [];
+        const active = targetTypes(v.tenantId).map((x) => x.code);
+        const codes = own.length ? own.filter((c) => active.includes(c)) : active;
+        const r = await targetsOf(req, v, t, w, f, kind, last);
+        const judged = await judging(req);
+        return {
+          of: r.of,
+          periodKind: kind,
+          from: r.from,
+          to: r.to,
+          closed: r.closed,
+          ...(r.sum ? { count: r.parts.filter((p) => p.some((i) => codes.includes(i.typeCode))).length } : {}),
+          items: codes.flatMap((code) => {
+            const x = together(r.parts, code, r.sum);
+            return x ? [{ ...x, ...judged(x.achievementPct, x.type.kpiKey) }] : [];
+          }),
+        };
+      }
+      case 'target_trend': {
+        const types = targetTypes(v.tenantId);
+        const m = types.find((x) => x.code === w.config.type) ?? types[0];
+        const points: unknown[] = [];
+        const judged = await judging(req);
+        let found: TargetItem['type'] | undefined;
+        let about: { of: unknown; type: unknown } = { of: { kind: 'ORG' }, type: null };
+        const [y, month] = today.split('-').map(Number) as [number, number];
+        for (let back = Number(w.config.months ?? 6) - 1; m && back >= 0; back--) {
+          const first = new Date(Date.UTC(y, month - 1 - back, 1)).toISOString().slice(0, 10);
+          const r = await targetsOf(req, v, t, w, f, 'MONTH', first);
+          const x = together(r.parts, m.code, r.sum);
+          about = { of: r.of, type: x?.type ?? found ?? { code: m.code, labels: m.labels, unit: m.metadata?.unit ?? 'COUNT', aggregation: m.metadata?.aggregation ?? 'SUM', kpiKey: m.metadata?.kpiKey ?? null } };
+          found = x?.type ?? found;
+          const values = { target: x?.target ?? null, actual: x?.actual ?? null, gap: x?.gap ?? null, achievementPct: x?.achievementPct ?? null };
+          points.push({ from: first, to: r.to, ...values, ...(x ? { ...(x.reason ? { reason: x.reason } : {}), ...judged(x.achievementPct, x.type.kpiKey) } : { reason: 'NO_BASE' }) });
+        }
+        return { ...about, points };
+      }
     }
   }
 
@@ -824,8 +951,9 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     if (!t) throw notFound();
     return t;
   };
-  const catalogue = (): CatalogueEntry[] =>
-    WIDGETS.map((widget) => {
+  const catalogue = (tenantId: string): CatalogueEntry[] => {
+    const types = targetTypes(tenantId).map((x) => x.code);
+    return WIDGETS.map((widget) => {
       const e = CATALOGUE[widget];
       return {
         widget,
@@ -833,11 +961,11 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
         requires: [...e.requires],
         ...(e.anyOf ? { anyOf: [...e.anyOf] } : {}),
         module: e.module,
-        fields: e.fields.map((x) => ({ ...x, default: e.defaults[x.key] ?? null })),
-        ...(e.waits ? { available: false as const } : {}),
+        fields: e.fields.map((x) => ({ ...x, ...(TARGET_TYPE_FIELDS.has(x.key) ? { options: types } : {}), default: e.defaults[x.key] ?? null })),
       };
     });
-  const full = (t: MTemplate): DashboardTemplate => ({
+  };
+  const full = (tenantId: string, t: MTemplate): DashboardTemplate => ({
     key: t.key,
     labels: t.labels,
     surface: t.surface,
@@ -847,7 +975,7 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     version: t.version,
     changed: changed(t),
     widgets: t.widgets,
-    catalogue: catalogue(),
+    catalogue: catalogue(tenantId),
     optionKeys: {
       alerts: DASHBOARD_ALERTS.map((key) => ({ key, ...ALERT_ACCESS[key] })),
       counts: ORG_COUNT_KEYS.map((key) => ({ key, ...COUNT_ACCESS[key] })),
@@ -878,7 +1006,10 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
         widgetCount: t.widgets.length,
       }));
   });
-  server.on('GET', '/admin/dashboards/:key', (req) => full(template(manager(req), req.params.key)));
+  server.on('GET', '/admin/dashboards/:key', (req) => {
+    const v = manager(req);
+    return full(v.tenantId, template(v, req.params.key));
+  });
   server.on('PATCH', '/admin/dashboards/:key', (req) => {
     const v = manager(req);
     const t = template(v, req.params.key);
@@ -932,10 +1063,11 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     if (b.active !== undefined) t.active = b.active === true;
     if (labels) t.labels = b.labels as MTemplate['labels'];
     save();
-    return full(t);
+    return full(v.tenantId, t);
   });
   server.on('POST', '/admin/dashboards/:key/reset', (req) => {
-    const t = template(manager(req), req.params.key);
+    const v = manager(req);
+    const t = template(v, req.params.key);
     const b = body(req);
     strict(b, ['version', 'reason']);
     versioned(t, b);
@@ -944,6 +1076,6 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     const d = fromSeed(seed);
     Object.assign(t, { labels: d.labels, active: true, widgets: d.widgets, version: t.version + 1 });
     save();
-    return full(t);
+    return full(v.tenantId, t);
   });
 }

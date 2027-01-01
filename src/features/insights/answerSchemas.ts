@@ -66,9 +66,15 @@ const head = {
   hiddenPeople: z.literal(true).optional(),
 };
 
-/** GET /kpis: only what the web reads of a KPI. */
+/** GET /kpis: only what the web reads of a KPI. An entry this web cannot read is left out; the limits of the others count. */
+const kpiEntrySchema = z.object({ code: z.string(), direction: z.enum(['UP', 'DOWN', 'NONE']), thresholds: z.object({ good: z.number(), warn: z.number() }).nullable() }).loose();
 export const kpiListSchema = z.object({
-  items: z.array(z.object({ code: z.string(), direction: z.enum(['UP', 'DOWN', 'NONE']), thresholds: z.object({ good: z.number(), warn: z.number() }).nullable() }).loose()),
+  items: z.array(z.unknown()).transform((list) =>
+    list.flatMap((x) => {
+      const one = kpiEntrySchema.safeParse(x);
+      return one.success ? [one.data] : [];
+    }),
+  ),
 });
 
 export const kpiValuesSchema: z.ZodType<KpiValues> = z.object({ ...head, items: z.array(kpiValueSchema) }).loose();

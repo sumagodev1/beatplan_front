@@ -71,7 +71,7 @@ describe('the button belongs to the week chosen now', () => {
     const line = (await screen.findByText(/Open missed \(1\) and pending \(1\) work/)).textContent!;
     expect(line).toContain('same weekday of the week after');
     expect(line).toContain('If that day is past or a day off, it moves to the next working day, today at the earliest.');
-    expect(line).toMatch(/Work of inactive people or customers stays open\.$/);
+    expect(line).toMatch(/Work of inactive people or customers, and work that waits for an approval, stays open\.$/);
   });
 
   it('another week is chosen and loads: no figures and no button of the week before, then its own', async () => {

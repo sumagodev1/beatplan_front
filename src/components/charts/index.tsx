@@ -5,7 +5,7 @@
  */
 import { t } from '@/i18n';
 import { useState, type ReactNode } from 'react';
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { BarChart3, Table2 } from 'lucide-react';
 import { orgNumberLocale } from '@/auth/orgNumberLocale';
 import { cn } from '@/lib/utils';
@@ -52,7 +52,7 @@ interface TooltipPayloadItem {
   payload?: Record<string, unknown>;
 }
 
-function TooltipCard({ active, payload, label, format = id, labelFormat }: { active?: boolean; payload?: TooltipPayloadItem[]; label?: string | number; format?: Fmt; labelFormat?: (l: string) => string }) {
+function TooltipCard({ active, payload, label, format = id, labelFormat, toldKey }: { active?: boolean; payload?: TooltipPayloadItem[]; label?: string | number; format?: Fmt; labelFormat?: (l: string) => string; toldKey?: string }) {
   if (!active || !payload || payload.length === 0) return null;
   return (
     <div className="rounded-xl border border-line bg-surface px-3 py-2 text-xs shadow-pop">
@@ -64,7 +64,7 @@ function TooltipCard({ active, payload, label, format = id, labelFormat }: { act
               <span className="h-2 w-2 rounded-sm" style={{ background: p.color }} aria-hidden />
               {p.name}
             </span>
-            <span className="tabular font-medium text-ink">{format(Number(p.value))}</span>
+            <span className="tabular font-medium text-ink">{format(Number((toldKey && p.payload?.[toldKey]) ?? p.value))}</span>
           </div>
         ))}
       </div>
@@ -110,7 +110,7 @@ export function LineChartX({ data, xKey, series, height = 220, yFormat = id, xFo
   );
 }
 
-export function BarChartX({ data, xKey, series, height = 220, yFormat = id, xFormat, stacked, horizontal, showLegend = true, barSize }: CartesianProps & { stacked?: boolean; horizontal?: boolean; barSize?: number }) {
+export function BarChartX({ data, xKey, series, height = 220, yFormat = id, xFormat, stacked, horizontal, showLegend = true, barSize, mark, toldKey, zeroMark }: CartesianProps & { stacked?: boolean; horizontal?: boolean; barSize?: number; /** A line across upright bars, e.g. the target. */ mark?: { value: number; label: string }; /** Field of a row with the true number, when its bar is drawn a little shorter or longer. */ toldKey?: string; /** A value of 0 gets a thin bar, so it differs from no value. */ zeroMark?: boolean }) {
   const legend = showLegend && series.length > 1;
   return (
     <div className="min-w-0">
@@ -130,12 +130,13 @@ export function BarChartX({ data, xKey, series, height = 220, yFormat = id, xFor
                 <YAxis tick={AXIS} tickLine={false} axisLine={false} tickFormatter={yFormat} width={yFormat === id ? 44 : 58} />
               </>
             )}
-            <Tooltip content={<TooltipCard format={yFormat} labelFormat={xFormat} />} cursor={{ fill: 'rgba(16,24,40,0.04)' }} />
+            <Tooltip content={<TooltipCard format={yFormat} labelFormat={xFormat} toldKey={toldKey} />} cursor={{ fill: 'rgba(16,24,40,0.04)' }} />
+            {mark && !horizontal && <ReferenceLine y={mark.value} ifOverflow="extendDomain" stroke="#5a6e6c" strokeDasharray="4 3" label={{ value: mark.label, position: 'insideTopRight', fontSize: 11, fill: '#5a6e6c' }} />}
             {series.map((s, i) => {
               const last = i === series.length - 1;
               const radius: [number, number, number, number] = stacked && !last ? [0, 0, 0, 0] : horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0];
               return (
-                <Bar key={s.key} dataKey={s.key} name={s.label} fill={colorOf(s, i)} stackId={stacked ? 'a' : undefined} radius={radius} maxBarSize={barSize ?? 28} isAnimationActive={false} stroke="#fff" strokeWidth={stacked ? 1 : 0} />
+                <Bar key={s.key} dataKey={s.key} name={s.label} fill={colorOf(s, i)} stackId={stacked ? 'a' : undefined} radius={radius} maxBarSize={barSize ?? 28} minPointSize={zeroMark ? (v) => (typeof v === 'number' ? 3 : 0) : undefined} isAnimationActive={false} stroke="#fff" strokeWidth={stacked ? 1 : 0} />
               );
             })}
           </BarChart>

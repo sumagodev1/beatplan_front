@@ -51,6 +51,29 @@ for (const report of ['RPT-01', 'RPT-07']) {
   });
 }
 
+test('columns back to the default ones: the keyboard stays in the list', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/reports/view/RPT-01');
+  await expectScreenReady(page);
+  await page.getByTestId('report-columns').click();
+  const boxes = page.getByRole('group', { name: 'Columns to show' }).getByRole('checkbox');
+  await boxes.last().press('Space');
+  await page.getByTestId('report-columns-default').press('Enter');
+  await expect(page.getByTestId('report-columns-default')).toHaveCount(0);
+  await expect(boxes.first()).toBeFocused();
+});
+
+test('bell: from the button into the notifications that load later, by Tab', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org');
+  await expectScreenReady(page);
+  await page.getByTestId('p9-bell').press('Enter');
+  const inbox = page.getByTestId('p9-inbox');
+  await expect(inbox).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(inbox.locator(':focus')).toHaveCount(1);
+});
+
 test('guide list: inside the window, the keyboard goes in and comes back', async ({ page }) => {
   await actAs(page, 'ORG');
   for (const size of WINDOWS) {

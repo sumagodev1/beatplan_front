@@ -134,13 +134,15 @@ const mapGuide = (base: string): Guide => ({
 });
 
 /** Phase 11 W6: the dashboard of a portal, from the cards the organization chose for it. */
-const boardGuide = (home: string, perm: readonly string[]): Guide => ({
+const TARGET_CARDS = { targetsCard: 'insights.dash.card.target_achievement', trendCard: 'insights.dash.card.target_trend' } as const;
+const boardGuide = (home: string, perm: readonly string[], targets = true): Guide => ({
   id: 'board',
   icon: LayoutDashboard,
   perm,
   steps: [
     { key: 'period', screen: '', to: home, targets: [id('board-top')] },
     { key: 'cards', screen: '', targets: [id('board')] },
+    ...(targets ? [{ key: 'targets', screen: '', targets: [id('board')], perm: PERMS8.targetView, labels: TARGET_CARDS }] : []),
     { key: 'mine', screen: '', targets: [id('board-arrange')], labels: { mine: 'insights.dash.mine' } },
   ],
 });
@@ -300,7 +302,7 @@ const ORG_GUIDES: readonly Guide[] = [
     steps: [
       { key: 'pick', screen: 'settings/dashboards', to: '/org/settings/dashboards', targets: [id('dash-templates')] },
       { key: 'cards', screen: 'settings/dashboards', targets: [id('dash-cards')] },
-      { key: 'add', screen: 'settings/dashboards', targets: [id('dash-add')] },
+      { key: 'add', screen: 'settings/dashboards', targets: [id('dash-add')], labels: TARGET_CARDS },
       { key: 'save', screen: 'settings/dashboards', targets: [id('dash-save')], labels: { save: 'st.save' } },
     ],
   },
@@ -508,7 +510,7 @@ const EMPLOYEE_GUIDES: readonly Guide[] = [
     ],
   },
   calendarGuide('/me', true),
-  boardGuide('/me', [...Object.keys(CALENDAR_NEEDS), ...PERMS9.leaveRequest]),
+  boardGuide('/me', [...Object.keys(CALENDAR_NEEDS), ...PERMS9.leaveRequest], false),
   {
     id: 'myTargets',
     icon: TrendingUp,

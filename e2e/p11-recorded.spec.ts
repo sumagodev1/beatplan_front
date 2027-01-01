@@ -21,6 +21,8 @@ for (const code of ['RPT-08', 'RPT-09', 'RPT-10', 'RPT-11', 'RPT-12', 'RPT-13', 
     await expect(page.getByTestId('report-table').getByRole('row').nth(1)).toBeVisible();
     await expectScreenReady(page);
     expect(await page.getByTestId('report-table').textContent()).not.toMatch(/undefined|NaN|\[object/);
+    // the employee filter of the server 701ad46 (P11-B214)
+    if (['RPT-14', 'RPT-21', 'RPT-23'].includes(code)) await expect(page.getByLabel('Employee', { exact: true }).first()).toBeVisible();
     if (CHARTS.includes(code)) await expect(page.getByRole('group', { name: 'Show as' })).toBeVisible();
     await noSidewaysScroll(page);
     await reviewShot(page, info, `p11-recorded-${code}`);

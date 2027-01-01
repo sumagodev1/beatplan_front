@@ -250,7 +250,11 @@ function Editor({ d, api, permOptions, mayPerms, onSaved, reload }: { d: Dashboa
                   onRemove={() => setCards(draft.cards.filter((z) => z.key !== c.key))}
                   missing={tried ? missing : new Set()}
                   kpi={{ options: kpiOptions, name: kpiName, error: kpis.error, reload: kpis.reload }}
-                  typeName={(code) => nameOf(types.data?.values.find((v) => v.code === code)?.labels, code)}
+                  typeName={(code) => {
+                    // the list holds the types in use only: once it is there, a code outside it is one that was switched off
+                    const one = types.data?.values.find((v) => v.code === code);
+                    return types.data && !one ? t('insights.dash.typeUnused') : nameOf(one?.labels, code);
+                  }}
                   optionKeys={d.optionKeys}
                   permOptions={permOptions}
                   mayPerms={mayPerms}
@@ -425,8 +429,12 @@ interface ConfigInputProps {
   optionKeys: DashboardTemplate['optionKeys'];
   permOptions: PermOption[];
 }
+/** Settings whose options are the organization's types of target (server: TARGET_TYPE_FIELDS). */
+const TARGET_TYPE_FIELDS: ReadonlySet<string> = new Set(['targetType', 'type', 'types']);
+/** A type that was switched off stays readable on the card that has it, and can be taken away. */
+const optionsOf = (f: ConfigField, chosen: readonly string[]) => [...(f.options ?? []), ...(TARGET_TYPE_FIELDS.has(f.key) ? chosen.filter((x) => !f.options?.includes(x)) : [])];
 /** Words of a coded choice: periods, order, structure, steps; target types come from the organization's list. */
-const choiceText = (f: ConfigField, v: string, typeName: (c: string) => string) => (f.key === 'period' ? word(`insights.period.${v}`, v) : f.key === 'targetType' ? typeName(v) : word(`insights.dash.opt.${f.key}.${v}`, v));
+const choiceText = (f: ConfigField, v: string, typeName: (c: string) => string) => (f.key === 'period' ? word(`insights.period.${v}`, v) : TARGET_TYPE_FIELDS.has(f.key) ? typeName(v) : word(`insights.dash.opt.${f.key}.${v}`, v));
 const kindText = (k: string) => (hasMessage(`p8.exc.kind.${k}`) ? t(`p8.exc.kind.${k}` as MessageKey) : word(`p8.replan.trigger.${k}`, k));
 
 function ConfigInput({ f, value, onChange, path, problem, kpi, typeName, optionKeys, permOptions }: ConfigInputProps) {
@@ -471,7 +479,7 @@ function ConfigInput({ f, value, onChange, path, problem, kpi, typeName, optionK
           <Select
             value={typeof value === 'string' ? value : ''}
             onChange={(v) => onChange(v || null)}
-            options={[...(none ? [{ value: '', label: word(`insights.dash.none.${f.key}`, t('insights.dash.noChoice')) }] : []), ...(f.options ?? []).map((o) => ({ value: o, label: choiceText(f, o, typeName) }))]}
+            options={[...(none ? [{ value: '', label: word(`insights.dash.none.${f.key}`, t('insights.dash.noChoice')) }] : []), ...optionsOf(f, typeof value === 'string' && value ? [value] : []).map((o) => ({ value: o, label: choiceText(f, o, typeName) }))]}
           />
         </Field>
       );
@@ -497,32 +505,36 @@ function ConfigInput({ f, value, onChange, path, problem, kpi, typeName, optionK
         </CheckList>
       );
     }
-    default:
-      // COUNTS and KINDS: some of a fixed list, in the list's order
+    default: {
+      // COUNTS and KINDS: some of a list, in the list's order
+      const options = optionsOf(f, strings);
+      const types = TARGET_TYPE_FIELDS.has(f.key);
       return (
-        <CheckList legend={label} error={error} path={path}>
-          {(f.options ?? []).map((k) => (
+        <CheckList legend={label} hint={f.min !== 0 ? undefined : t(types && !options.length ? 'insights.dash.noTargetType' : 'insights.dash.noKinds')} error={error} path={path}>
+          {options.map((k) => (
             <li key={k}>
               <Checkbox
                 checked={strings.includes(k)}
-                onChange={() => onChange((f.options ?? []).filter((o) => (o === k ? !strings.includes(k) : strings.includes(o))))}
-                label={f.type === 'COUNTS' ? word(`insights.dash.count.${k}`, k) : kindText(k)}
+                onChange={() => onChange(options.filter((o) => (o === k ? !strings.includes(k) : strings.includes(o))))}
+                label={types ? typeName(k) : f.type === 'COUNTS' ? word(`insights.dash.count.${k}`, k) : kindText(k)}
                 description={f.type === 'COUNTS' ? needOf(optionKeys.counts, k, permOptions) : undefined}
               />
             </li>
           ))}
         </CheckList>
       );
+    }
   }
 }
 const needOf = (keys: readonly OptionKey[], k: string, options: PermOption[]) => {
   const x = keys.find((o) => o.key === k);
   return x ? t('insights.dash.needs', { list: permissionLabel(x.requires, options) }) : undefined;
 };
-function CheckList({ legend, error, path, children }: { legend: string; error: string | null; path: string; children: React.ReactNode }) {
+function CheckList({ legend, hint, error, path, children }: { legend: string; hint?: string; error: string | null; path: string; children: React.ReactNode }) {
   return (
     <fieldset>
       <legend className="mb-1 text-[13px] font-medium text-ink-2">{legend}</legend>
+      {hint && <p className="mb-1 text-xs text-ink-3">{hint}</p>}
       <ul className="space-y-1">{children}</ul>
       <Field path={path} error={error}>
         <span />

@@ -5599,7 +5599,8 @@
     "pickers": [
      "NODE",
      "TERRITORY_NODE",
-     "TEAM"
+     "TEAM",
+     "EMPLOYEE"
     ],
     "includeInactive": true,
     "filters": [
@@ -5735,7 +5736,7 @@
       ],
       "rows": [
        {
-        "key": "c6a5af39-abe0-51fe-90ee-5771f188f45b",
+        "key": "cb666f6b-1e4b-5dd4-baf2-19e306b241d9",
         "cells": {
          "planned_visits": "9.00",
          "completed_visits": "8.00",
@@ -5743,7 +5744,7 @@
          "attendance_pct": "80.00",
          "coverage_pct": "71.43",
          "person": {
-          "id": "c6a5af39-abe0-51fe-90ee-5771f188f45b",
+          "id": "cb666f6b-1e4b-5dd4-baf2-19e306b241d9",
           "code": "KFX-A",
           "name": "Person A",
           "node": null
@@ -5751,7 +5752,7 @@
         }
        },
        {
-        "key": "dfa0f561-5817-5fa5-ba35-701cde9b5e5a",
+        "key": "2fc06335-424c-5ee9-8655-c630b32d15e4",
         "cells": {
          "planned_visits": "6.00",
          "completed_visits": "3.00",
@@ -5759,7 +5760,7 @@
          "attendance_pct": "60.00",
          "coverage_pct": "50.00",
          "person": {
-          "id": "dfa0f561-5817-5fa5-ba35-701cde9b5e5a",
+          "id": "2fc06335-424c-5ee9-8655-c630b32d15e4",
           "code": "KFX-B",
           "name": "Person B",
           "node": null
@@ -5767,7 +5768,7 @@
         }
        },
        {
-        "key": "fdac949b-4b72-5b2d-bb66-de567b107270",
+        "key": "041ec5e8-9304-5c4b-a11c-a402da3a6dbd",
         "cells": {
          "planned_visits": "8.00",
          "completed_visits": "6.00",
@@ -5775,7 +5776,7 @@
          "attendance_pct": "80.00",
          "coverage_pct": "80.00",
          "person": {
-          "id": "fdac949b-4b72-5b2d-bb66-de567b107270",
+          "id": "041ec5e8-9304-5c4b-a11c-a402da3a6dbd",
           "code": "KFX-C",
           "name": "Person C",
           "node": null
@@ -5840,7 +5841,8 @@
       "asOf": "2027-01-03T18:30:00.000Z"
      }
     }
-   ]
+   ],
+   "server": "701ad46"
   },
   {
    "definition": {
@@ -9256,7 +9258,7 @@
    "definition": {
     "code": "RPT-21",
     "title": "Audit Trail",
-    "description": "Shows entries by or about people in your area. Exact locations, phone numbers and e-mail addresses are hidden.",
+    "description": "Shows entries by or about people in your area. Exact locations, phone numbers and e-mail addresses are hidden. The employee filter finds what that person did.",
     "group": {
      "code": "audit",
      "label": "Audit"
@@ -9380,7 +9382,9 @@
     "defaultPeriod": "THIS_WEEK",
     "maxDays": 93,
     "fileMaxDays": 93,
-    "pickers": [],
+    "pickers": [
+     "EMPLOYEE"
+    ],
     "includeInactive": false,
     "filters": [
      {
@@ -9482,7 +9486,7 @@
       ],
       "rows": [
        {
-        "key": "b2470b7d-3a45-43ff-93df-5d58b6922bd4",
+        "key": "f4f53c09-fbd9-4b6a-87b0-fe2753ad3524",
         "cells": {
          "actor": "Tia",
          "action": "customer.updated",
@@ -9495,7 +9499,7 @@
         }
        },
        {
-        "key": "68bdb113-692a-4413-a366-9c8a56df817c",
+        "key": "a4dbc73c-6015-4415-aa33-5e6e642601bd",
         "cells": {
          "actor": "Person A",
          "action": "user.updated",
@@ -9508,7 +9512,7 @@
         }
        },
        {
-        "key": "a9bb85d6-0765-412e-819b-463ebfd8da49",
+        "key": "8ff6e977-6273-4c49-86fc-83261d0478e1",
         "cells": {
          "actor": "Tia",
          "action": "customer.updated",
@@ -9521,7 +9525,7 @@
         }
        },
        {
-        "key": "b43e9f8e-8621-4007-b884-a4f722380bfc",
+        "key": "e56c007a-32bf-444c-b607-8c9a50a51d12",
         "cells": {
          "actor": "Dee",
          "action": "task.updated",
@@ -9534,7 +9538,7 @@
         }
        },
        {
-        "key": "c9250c8e-d641-4db4-86d9-aaff761b2ee4",
+        "key": "237c7f2b-40c6-4e6c-9e62-b05352ddebd5",
         "cells": {
          "actor": "Person C",
          "action": "visit.updated",
@@ -9561,7 +9565,8 @@
       "asOf": "2027-01-11T04:30:00.000Z"
      }
     }
-   ]
+   ],
+   "server": "701ad46"
   },
   {
    "definition": {
@@ -10356,7 +10361,8 @@
     "maxDays": 31,
     "fileMaxDays": 31,
     "pickers": [
-     "NODE"
+     "NODE",
+     "EMPLOYEE"
     ],
     "includeInactive": true,
     "filters": [
@@ -10518,11 +10524,11 @@
       ],
       "rows": [
        {
-        "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:SALES",
+        "key": "NODE:5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3:SALES",
         "cells": {
          "subject": {
           "kind": "NODE",
-          "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+          "id": "5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3",
           "code": "NORTH",
           "name": "North"
          },
@@ -10546,11 +10552,11 @@
         }
        },
        {
-        "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:VISIT",
+        "key": "NODE:5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3:VISIT",
         "cells": {
          "subject": {
           "kind": "NODE",
-          "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+          "id": "5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3",
           "code": "NORTH",
           "name": "North"
          },
@@ -10571,11 +10577,11 @@
         }
        },
        {
-        "key": "USER:a95c573e-e11e-5e43-9e36-0e32c940be57:SALES",
+        "key": "USER:1f1c95b7-a6f2-52cd-bfeb-d3df4f193344:SALES",
         "cells": {
          "subject": {
           "kind": "USER",
-          "id": "a95c573e-e11e-5e43-9e36-0e32c940be57",
+          "id": "1f1c95b7-a6f2-52cd-bfeb-d3df4f193344",
           "code": "KFX-A",
           "name": "Person A"
          },
@@ -10596,11 +10602,11 @@
         }
        },
        {
-        "key": "USER:a95c573e-e11e-5e43-9e36-0e32c940be57:VISIT",
+        "key": "USER:1f1c95b7-a6f2-52cd-bfeb-d3df4f193344:VISIT",
         "cells": {
          "subject": {
           "kind": "USER",
-          "id": "a95c573e-e11e-5e43-9e36-0e32c940be57",
+          "id": "1f1c95b7-a6f2-52cd-bfeb-d3df4f193344",
           "code": "KFX-A",
           "name": "Person A"
          },
@@ -10621,11 +10627,11 @@
         }
        },
        {
-        "key": "USER:6edc81a4-d366-5d2f-9f6f-e2ebb1df7200:VISIT",
+        "key": "USER:6c9e8741-b65c-5a09-bcee-069dc7260ec7:VISIT",
         "cells": {
          "subject": {
           "kind": "USER",
-          "id": "6edc81a4-d366-5d2f-9f6f-e2ebb1df7200",
+          "id": "6c9e8741-b65c-5a09-bcee-069dc7260ec7",
           "code": "KFX-B",
           "name": "Person B"
          },
@@ -10646,11 +10652,11 @@
         }
        },
        {
-        "key": "NODE:7700961d-79a7-4548-8b33-2fad6f11f58e:SALES",
+        "key": "NODE:91d15ad1-b579-4d8b-950d-85380da4d74f:SALES",
         "cells": {
          "subject": {
           "kind": "NODE",
-          "id": "7700961d-79a7-4548-8b33-2fad6f11f58e",
+          "id": "91d15ad1-b579-4d8b-950d-85380da4d74f",
           "code": "SOUTH",
           "name": "South"
          },
@@ -10674,11 +10680,11 @@
         }
        },
        {
-        "key": "USER:324c05ae-5242-5917-a402-74a609bec08c:SALES",
+        "key": "USER:444eafbc-b5a4-58d8-b5d3-68701b05ec3c:SALES",
         "cells": {
          "subject": {
           "kind": "USER",
-          "id": "324c05ae-5242-5917-a402-74a609bec08c",
+          "id": "444eafbc-b5a4-58d8-b5d3-68701b05ec3c",
           "code": "KFX-C",
           "name": "Person C"
          },
@@ -10815,11 +10821,11 @@
       ],
       "rows": [
        {
-        "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:SALES",
+        "key": "NODE:5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3:SALES",
         "cells": {
          "subject": {
           "kind": "NODE",
-          "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+          "id": "5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3",
           "code": "NORTH",
           "name": "North"
          },
@@ -10843,11 +10849,11 @@
         }
        },
        {
-        "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:VISIT",
+        "key": "NODE:5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3:VISIT",
         "cells": {
          "subject": {
           "kind": "NODE",
-          "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+          "id": "5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3",
           "code": "NORTH",
           "name": "North"
          },
@@ -10868,11 +10874,11 @@
         }
        },
        {
-        "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:NEW_CUSTOMER",
+        "key": "NODE:5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3:NEW_CUSTOMER",
         "cells": {
          "subject": {
           "kind": "NODE",
-          "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+          "id": "5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3",
           "code": "NORTH",
           "name": "North"
          },
@@ -10893,11 +10899,11 @@
         }
        },
        {
-        "key": "NODE:7700961d-79a7-4548-8b33-2fad6f11f58e:SALES",
+        "key": "NODE:91d15ad1-b579-4d8b-950d-85380da4d74f:SALES",
         "cells": {
          "subject": {
           "kind": "NODE",
-          "id": "7700961d-79a7-4548-8b33-2fad6f11f58e",
+          "id": "91d15ad1-b579-4d8b-950d-85380da4d74f",
           "code": "SOUTH",
           "name": "South"
          },
@@ -10944,7 +10950,7 @@
         "from": "2027-01-04",
         "to": "2027-01-10"
        },
-       "nodeId": "d530744c-dd72-4700-98c0-c96981397f3c",
+       "nodeId": "5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3",
        "target_type": [
         "VISIT"
        ]
@@ -11035,11 +11041,11 @@
       ],
       "rows": [
        {
-        "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:VISIT",
+        "key": "NODE:5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3:VISIT",
         "cells": {
          "subject": {
           "kind": "NODE",
-          "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+          "id": "5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3",
           "code": "NORTH",
           "name": "North"
          },
@@ -11060,11 +11066,11 @@
         }
        },
        {
-        "key": "USER:a95c573e-e11e-5e43-9e36-0e32c940be57:VISIT",
+        "key": "USER:1f1c95b7-a6f2-52cd-bfeb-d3df4f193344:VISIT",
         "cells": {
          "subject": {
           "kind": "USER",
-          "id": "a95c573e-e11e-5e43-9e36-0e32c940be57",
+          "id": "1f1c95b7-a6f2-52cd-bfeb-d3df4f193344",
           "code": "KFX-A",
           "name": "Person A"
          },
@@ -11085,11 +11091,11 @@
         }
        },
        {
-        "key": "USER:6edc81a4-d366-5d2f-9f6f-e2ebb1df7200:VISIT",
+        "key": "USER:6c9e8741-b65c-5a09-bcee-069dc7260ec7:VISIT",
         "cells": {
          "subject": {
           "kind": "USER",
-          "id": "6edc81a4-d366-5d2f-9f6f-e2ebb1df7200",
+          "id": "6c9e8741-b65c-5a09-bcee-069dc7260ec7",
           "code": "KFX-B",
           "name": "Person B"
          },
@@ -11114,7 +11120,7 @@
        "cells": {
         "subject": {
          "kind": "NODE",
-         "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+         "id": "5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3",
          "code": "NORTH",
          "name": "North"
         },
@@ -11145,7 +11151,7 @@
         "from": "2027-01-04",
         "to": "2027-01-10"
        },
-       "nodeId": "d530744c-dd72-4700-98c0-c96981397f3c",
+       "nodeId": "5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3",
        "target_type": [
         "VISIT"
        ],
@@ -11239,11 +11245,11 @@
       ],
       "rows": [
        {
-        "key": "NODE:d530744c-dd72-4700-98c0-c96981397f3c:VISIT",
+        "key": "NODE:5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3:VISIT",
         "cells": {
          "subject": {
           "kind": "NODE",
-          "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+          "id": "5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3",
           "code": "NORTH",
           "name": "North"
          },
@@ -11268,7 +11274,7 @@
        "cells": {
         "subject": {
          "kind": "NODE",
-         "id": "d530744c-dd72-4700-98c0-c96981397f3c",
+         "id": "5099ed1d-a57d-4d18-8e6d-4fcec0dcbba3",
          "code": "NORTH",
          "name": "North"
         },
@@ -11290,7 +11296,8 @@
       "asOf": "2027-01-11T04:30:00.000Z"
      }
     }
-   ]
+   ],
+   "server": "701ad46"
   },
   {
    "definition": {
@@ -13547,6 +13554,154 @@
      "minBase": 5
     }
    }
+  },
+  {
+   "from": "Phase 11 — the cards of targets > a depth never shows a node as complete; the people who can be seen are added",
+   "answer": {
+    "id": "a61a95b5-e844-4fc9-ab79-2c123f3c32ab",
+    "widget": "target_achievement",
+    "generatedAt": "2027-01-11T04:30:00.000Z",
+    "filterIgnored": [],
+    "data": {
+     "of": {
+      "kind": "NODE",
+      "id": "591e9626-f153-4546-aa9b-23745ca1493f",
+      "name": "Region"
+     },
+     "periodKind": "WEEK",
+     "from": "2027-01-04",
+     "to": "2027-01-10",
+     "closed": false,
+     "items": [
+      {
+       "typeCode": "VISIT",
+       "type": {
+        "code": "VISIT",
+        "labels": {
+         "en": "Visit",
+         "hi": "विज़िट",
+         "mr": "भेट"
+        },
+        "unit": "COUNT",
+        "aggregation": "SUM",
+        "kpiKey": "completed_visits"
+       },
+       "target": 30,
+       "planned": 0,
+       "actual": 20,
+       "gap": null,
+       "achievementPct": null,
+       "reason": "PARTIAL",
+       "direction": "UP"
+      },
+      {
+       "typeCode": "COVERAGE",
+       "type": {
+        "code": "COVERAGE",
+        "labels": {
+         "en": "Coverage",
+         "hi": "कवरेज",
+         "mr": "व्याप्ती"
+        },
+        "unit": "PERCENT",
+        "aggregation": "AVG",
+        "kpiKey": "coverage_pct"
+       },
+       "target": 85,
+       "planned": null,
+       "actual": null,
+       "gap": null,
+       "achievementPct": null,
+       "reason": "NO_BASE",
+       "direction": "UP"
+      },
+      {
+       "typeCode": "KM",
+       "type": {
+        "code": "KM",
+        "labels": {
+         "en": "Distance"
+        },
+        "unit": "DISTANCE",
+        "aggregation": "SUM",
+        "kpiKey": "distance_travelled"
+       },
+       "target": 100,
+       "planned": null,
+       "actual": 40,
+       "gap": null,
+       "achievementPct": null,
+       "reason": "PARTIAL",
+       "hiddenPeople": true,
+       "direction": "UP"
+      }
+     ]
+    }
+   },
+   "server": "05144f6"
+  },
+  {
+   "from": "Phase 11 — the cards of targets > the trend: one point for each month, the running one last, an empty one says why",
+   "answer": {
+    "id": "d75c67d6-f5eb-4a93-b9ba-e894fb24ea50",
+    "widget": "target_trend",
+    "generatedAt": "2027-01-11T04:30:00.000Z",
+    "filterIgnored": [],
+    "targetType": {
+     "code": "VISIT",
+     "label": "Visit"
+    },
+    "data": {
+     "of": {
+      "kind": "NODE",
+      "id": "591e9626-f153-4546-aa9b-23745ca1493f",
+      "name": "Region"
+     },
+     "type": {
+      "code": "VISIT",
+      "labels": {
+       "en": "Visit",
+       "hi": "विज़िट",
+       "mr": "भेट"
+      },
+      "unit": "COUNT",
+      "aggregation": "SUM",
+      "kpiKey": "completed_visits"
+     },
+     "points": [
+      {
+       "from": "2026-11-01",
+       "to": "2026-11-30",
+       "target": null,
+       "actual": null,
+       "gap": null,
+       "achievementPct": null,
+       "reason": "NO_BASE"
+      },
+      {
+       "from": "2026-12-01",
+       "to": "2026-12-31",
+       "target": 40,
+       "actual": 30,
+       "gap": 10,
+       "achievementPct": 75,
+       "direction": "UP",
+       "level": "WARN"
+      },
+      {
+       "from": "2027-01-01",
+       "to": "2027-01-31",
+       "target": 60,
+       "actual": 20,
+       "gap": 40,
+       "achievementPct": 33.33,
+       "direction": "UP",
+       "level": "LOW"
+      }
+     ]
+    }
+   },
+   "server": "05144f6"
   },
   {
    "from": "Phase 11 B5 — dashboards > cards about work > exceptions, tasks, issues and alerts: only rows of the scope, open ones, with what is late",

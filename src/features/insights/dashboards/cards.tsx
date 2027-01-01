@@ -10,6 +10,7 @@ import { MapPin } from 'lucide-react';
 import { t, tn, type MessageKey, hasMessage } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Badge, Button, Panel } from '@/components/ui';
+import { ChartCard } from '@/components/charts';
 import { MapView } from '@/components/domain/map/MapView';
 import { MAP_COLORS } from '@/components/domain/map/types';
 import { pickLabel } from '@/features/platform/errors';
@@ -26,6 +27,7 @@ import { Ranking } from '../widgets/Ranking';
 import { VisitTrend } from '../widgets/VisitTrend';
 import type { dashboardsApi } from './api';
 import { cardPeriod, cardRequest, ignoredFilters, type BoardFilters, type Portal } from './boardModel';
+import { hasBars, TargetAchievementBody, TargetTrendBody, TrendHead, trendTable } from './targetCards';
 import type { DashboardWidget, WidgetData, WidgetRanking, WidgetVisits } from './types';
 
 export interface CardProps {
@@ -69,6 +71,8 @@ const CARD_PAGE: Partial<Record<string, keyof typeof PAGES>> = {
   my_visits: 'visits',
   my_tasks: 'tasks',
   my_target: 'targets',
+  target_achievement: 'targets',
+  target_trend: 'targets',
   my_attendance: 'attendance',
 };
 const ALERT_PAGE: Record<string, keyof typeof PAGES> = { TASKS_OVERDUE: 'tasks', APPROVALS_LATE: 'approvals', GPS_SILENT: 'live', DEVICES_TO_CHECK: 'devices', VISITS_MISSED: 'exceptions', VISITS_FLAGGED: 'visits' };
@@ -174,12 +178,24 @@ function DataCard({ w, period, filters, portal, api }: CardProps) {
   const req = cardRequest(w, period, filters, page);
   const res = useAnswer(() => api.data(w.id, req), JSON.stringify([w.id, req]));
   const to = pageOf(w.widget, portal);
+  const more = to ? <More to={to} title={w.title} /> : undefined;
+  const plan = usePlanFormat();
+  const filtered = Object.keys(filters).some((k) => w.usesFilters.includes(k as never));
+  const a = res.data;
+  if (a?.widget === 'target_trend' && !res.error && hasBars(a.data))
+    return (
+      <Outdated stale={res.stale}>
+        <ChartCard title={w.title} description={<TrendHead d={a.data} />} actions={more} table={trendTable(a.data, plan)}>
+          <TargetTrendBody d={a.data} filtered={filtered} small={w.size === 'S'} />
+        </ChartCard>
+      </Outdated>
+    );
   return (
-    <Panel title={w.title} bodyClassName="p-4" className="h-full" actions={to ? <More to={to} title={w.title} /> : undefined}>
+    <Panel title={w.title} bodyClassName="p-4" className="h-full" actions={more}>
       <InsightAnswer card loading={res.loading && !res.data} error={res.error} onRetry={res.reload} skeleton={<Skeleton />}>
         {res.data && (
           <Outdated stale={res.stale}>
-            <Body a={res.data} portal={portal} onPage={(n) => setPaged({ base, page: n })} />
+            <Body a={res.data} portal={portal} filtered={filtered} small={w.size === 'S'} onPage={(n) => setPaged({ base, page: n })} />
           </Outdated>
         )}
       </InsightAnswer>
@@ -217,7 +233,7 @@ const visitCounts = (v: WidgetVisits) => [
 const Nothing = ({ children }: { children: ReactNode }) => <p className="text-sm text-ink-2">{children}</p>;
 const List = ({ children }: { children: ReactNode }) => <ul className="mt-3 divide-y divide-line text-sm">{children}</ul>;
 
-function Body({ a, portal, onPage }: { a: WidgetData; portal: Portal; onPage: (p: number) => void }) {
+function Body({ a, portal, filtered, small, onPage }: { a: WidgetData; portal: Portal; filtered: boolean; small: boolean; onPage: (p: number) => void }) {
   const fmt = useInsightFormat();
   const plan = usePlanFormat();
   const pager = (d: { page: number; pageSize: number; total: number }) => <Pager className="px-0" page={d.page} pageSize={d.pageSize} total={d.total} hasMore={d.page * d.pageSize < d.total} onPage={onPage} />;
@@ -439,6 +455,10 @@ function Body({ a, portal, onPage }: { a: WidgetData; portal: Portal; onPage: (p
         </div>
       );
     }
+    case 'target_achievement':
+      return <TargetAchievementBody d={a.data} filtered={filtered} />;
+    case 'target_trend':
+      return <TargetTrendBody d={a.data} filtered={filtered} small={small} />;
     case 'my_target':
       return a.data.items.length === 0 ? (
         <Nothing>{t('insights.dash.noTarget')}</Nothing>

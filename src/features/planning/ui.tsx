@@ -15,7 +15,7 @@ import { useOrgFormat } from '@/features/orgcore/ui';
 import type { Tone } from '@/types';
 import { periodsApi } from './api';
 import { PERMS8, type Perm8 } from './perms';
-import { achievementRule, achievementTone } from './policy';
+import { achievementRule, judgedTone, type Judged } from './policy';
 import { insightsApi } from '@/features/insights/api';
 import { latinDigits, numberLocaleOf } from '@/lib/numberLocale';
 import { orgDayOf } from '@/lib/time';
@@ -105,6 +105,8 @@ export function usePlanFormat() {
       achieved: (v: number | null | undefined) => pct(v, typeof v === 'number' && v < 100 ? 'down' : 'near'),
       /** "14 Dec – 20 Dec" style period label in the org date format. */
       range,
+      /** A month in short, for the axis of a chart: "Dec 2026" (not "Dec 26", which reads as a day). */
+      month: (from: string) => new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${from}T00:00:00Z`)),
       /** A period in words: month name for a month, a range for a week, the day for a day. */
       period: (kind: string | null | undefined, from: string, to: string) => periodText(kind, from, to, base, locale),
     };
@@ -198,11 +200,11 @@ export function PeriodPicker({ periods, value, onChange, label, testId }: { peri
 }
 
 /** Achievement % in the colours of the KPI settings (./policy); `kpiKey` = the KPI of the target's type: is lower better? */
-export function AchievementBadge({ pct, kpiKey, testId }: { pct: number | null | undefined; kpiKey?: string | null; testId?: string }) {
+export function AchievementBadge({ pct, kpiKey, judged = {}, testId }: { pct: number | null | undefined; kpiKey?: string | null; judged?: Judged; testId?: string }) {
   const fmt = usePlanFormat();
   const kpis = useStudioCached('p11-kpis', insightsApi.kpis);
   if (pct === null || pct === undefined) return <span className="text-ink-3">—</span>;
-  const tone = achievementTone(pct, achievementRule(kpis.data ?? undefined, kpiKey));
+  const tone = judgedTone(pct, judged, achievementRule(kpis.data ?? undefined, kpiKey));
   return (
     <span data-testid={testId} data-tone={tone}>
       <Badge tone={tone}>{fmt.achieved(pct)}</Badge>
@@ -230,12 +232,12 @@ export function achievementReasonText(kpi: Pick<Kpi, 'target' | 'gap' | 'achieve
 }
 
 /** The achievement badge, or "—" with why it is empty (never 0). */
-export function AchievementValue({ kpi, kpiKey, testId }: { kpi: Pick<Kpi, 'target' | 'gap' | 'achievementPct' | 'reason'>; kpiKey: string | null | undefined; testId?: string }) {
+export function AchievementValue({ kpi, kpiKey, testId }: { kpi: Pick<Kpi, 'target' | 'gap' | 'achievementPct' | 'reason'> & Judged; kpiKey: string | null | undefined; testId?: string }) {
   const why = achievementReasonText(kpi);
   if (!why || (kpi.achievementPct !== null && kpi.achievementPct !== undefined))
     return (
       <span className="inline-flex flex-col items-end">
-        <AchievementBadge pct={kpi.achievementPct} kpiKey={kpiKey} testId={testId} />
+        <AchievementBadge pct={kpi.achievementPct} kpiKey={kpiKey} judged={kpi} testId={testId} />
         {why && (
           <span className="text-xs font-normal text-ink-3" data-testid="achievement-not-known">
             {why}

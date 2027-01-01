@@ -484,15 +484,16 @@ const EMPLOYEE_GUIDES: readonly Guide[] = [
     ],
   },
   {
-    // what the phone app says and does; the web can only tell it, so these steps point at nothing
+    // what the phone app says and does; the web can only tell it, so these steps point at nothing. On the dashboard,
+    // which everybody has: with `att.record.mark` alone "My attendance" is closed on the web
     id: 'phone',
     icon: Smartphone,
     perm: ['att.record.mark'],
     steps: [
-      { key: 'reopen', screen: 'attendance', to: '/me/attendance', targets: [] },
-      { key: 'consent', screen: 'attendance', targets: [] },
-      { key: 'night', screen: 'attendance', targets: [] },
-      { key: 'unlock', screen: 'attendance', targets: [] },
+      { key: 'reopen', screen: '', to: '/me', targets: [] },
+      { key: 'consent', screen: '', targets: [] },
+      { key: 'night', screen: '', targets: [] },
+      { key: 'unlock', screen: '', targets: [] },
     ],
   },
 ];

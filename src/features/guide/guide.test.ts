@@ -176,6 +176,8 @@ describe('who gets which guide', () => {
     expect(keys('EMPLOYEE', 'myCalendar')).toEqual(['view', 'layers', 'day']);
     expect(keys('MANAGER', 'calendar')).toEqual(['view', 'who', 'layers', 'day']);
     expect(offered('EMPLOYEE', (p) => p === 'leave.request.create')).toEqual(['leave', 'myCalendar', 'board']);
+    // only the phone marks attendance: its messages are explained, on a screen this person can open
+    expect(offered('EMPLOYEE', (p) => p === 'att.record.mark')).toContain('phone');
   });
 
   it('offers the map and the calendar only for a layer the person may see: its key with its module on', () => {

@@ -359,7 +359,7 @@ export const enGuide = {
   'guide.dashboards.pick.title': 'Choose a dashboard',
   'guide.dashboards.pick.body': 'Each one says who gets it. Click it to change it.',
   'guide.dashboards.cards.title': 'Its cards',
-  'guide.dashboards.cards.body': 'Change the sequence, the size and the title, or take a card away.',
+  'guide.dashboards.cards.body': 'Change the sequence, the size and the title, or take a card away. To give a card your own title, type it: the grey text is what people see until then.',
   'guide.dashboards.add.title': 'Add a card',
   'guide.dashboards.add.body': 'People see a card only if they may see its figures. For “{targetsCard}” choose which targets and week or month; for “{trendCard}” choose one target and how many months.',
   'guide.dashboards.save.title': 'Save it',

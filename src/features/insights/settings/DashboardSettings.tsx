@@ -403,8 +403,8 @@ function CardRow({ c, e, index, count, open, onToggle, onChange, onMove, onRemov
             <ConfigInput key={f.key} f={f} value={c.config[f.key]} onChange={(v) => setConfig(f.key, v)} path={`widgets.${index}.config.${f.key}`} problem={missing.has(`${c.key}.${f.key}`)} kpi={kpi} typeName={typeName} optionKeys={optionKeys} permOptions={permOptions} />
           ))}
           <div className="space-y-2">
-            <Switch size="sm" checked={c.labels !== null} onChange={(own) => onChange({ labels: own ? labelsDraft(e?.labels as never) : null })} label={t('insights.dash.ownName')} />
-            {c.labels && <LabelsFields label={t('insights.dash.cardName')} value={c.labels} maxLength={80} error={missing.has(`${c.key}.labels`) ? t('err.field.REQUIRED') : null} onChange={(labels) => onChange({ labels })} />}
+            <Switch size="sm" checked={c.labels !== null} onChange={(own) => onChange({ labels: own ? labelsDraft() : null })} label={t('insights.dash.ownName')} />
+            {c.labels && <LabelsFields testId="dash-card-name" shown={labelsDraft(e?.labels as never)} label={t('insights.dash.cardName')} value={c.labels} maxLength={80} error={missing.has(`${c.key}.labels`) ? t('err.field.REQUIRED') : null} onChange={(labels) => onChange({ labels })} />}
           </div>
           {need.length > 0 && <p className="text-xs text-ink-2">{t(e?.anyOf?.length ? 'insights.dash.needsAny' : 'insights.dash.needs', { list: formatList(need) })}</p>}
           {mayPerms ? (

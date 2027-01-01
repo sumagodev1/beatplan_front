@@ -86,6 +86,34 @@ for (const [portal, home] of [['ORG', '/org'], ['MANAGER', '/mgr'], ['EMPLOYEE',
   });
 }
 
+test('a card’s own name: only what is typed is saved, the grey text shows what people see', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/settings/dashboards');
+  await page.getByTestId('dash-templates').getByRole('button').first().click();
+  const open = async () => {
+    // a card of the sample dashboard without a name of its own
+    const card = page.getByTestId('dash-card-1');
+    if ((await card.getAttribute('aria-expanded')) !== 'true') await card.click();
+    return page.getByTestId('dash-card-name');
+  };
+  await open();
+  await page.getByRole('switch', { name: 'Own name for this card' }).click();
+  const name = await open();
+  await expect(name.getByLabel('Hindi')).toHaveValue('');
+  await expect(name.getByLabel('Hindi')).toHaveAttribute('placeholder', /[\u0900-\u097f]/);
+  await clean(page);
+  await name.getByLabel(/^English/).fill('New attendance');
+  await expect(name.getByLabel('Hindi')).toHaveAttribute('placeholder', 'New attendance');
+  await page.getByTestId('dash-save').click();
+  await page.getByRole('dialog').getByLabel(/^Reason/).fill('Our own title');
+  await page.getByTestId('reason-confirm').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.reload();
+  const saved = await open();
+  await expect(saved.getByLabel(/^English/)).toHaveValue('New attendance');
+  for (const lang of ['Hindi', 'Marathi']) await expect(saved.getByLabel(lang)).toHaveValue('');
+});
+
 test('the organization’s dashboards: a card is switched off, saved with a reason, and can be put back', async ({ page }, info) => {
   await actAs(page, 'ORG');
   await page.goto('/org/settings/dashboards');

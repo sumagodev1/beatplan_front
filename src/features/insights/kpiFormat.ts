@@ -11,19 +11,17 @@
  * `previous`, `changePct`, `changePoints`, `current` and `trend` follow the same rule (the two changes as PERCENT).
  * Tables, reports, exports and screen-reader text use the unshortened value (`formatFull`).
  */
+import { orgNumberLocale } from '@/auth/orgNumberLocale';
 import { formatList, t } from '@/i18n';
 import { dropZeroDecimal, groupDigits, isDecimalString, lessDec, minutesParts, shorten, wholeWhenWhole } from './decimal';
 import type { Dec, KpiDirection, KpiUnit, KpiValue } from './types';
-
-/** The number locale of the web (the same as `fmtNumber` / `fmtMoney`). */
-export const NUMBER_LOCALE = 'en-IN';
 
 /** Currency format of the organization written around the given digits: Intl reads a template, never the figure. */
 function currencyAround(grouped: string, negative: boolean, currency: string | undefined): string {
   if (!currency) return `${negative ? '-' : ''}${grouped}`;
   let parts: Intl.NumberFormatPart[];
   try {
-    parts = new Intl.NumberFormat(NUMBER_LOCALE, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).formatToParts(negative ? -1 : 1);
+    parts = new Intl.NumberFormat(orgNumberLocale(), { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).formatToParts(negative ? -1 : 1);
   } catch {
     return `${negative ? '-' : ''}${grouped} ${currency}`;
   }
@@ -85,16 +83,16 @@ export function formatTile(raw: Dec | null | undefined, unit: KpiUnit, currency?
   if (value === null) return '—';
   switch (unit) {
     case 'PERCENT':
-      return t('insights.fmt.percent', { value: groupDigits(shortPercent(value), NUMBER_LOCALE) });
+      return t('insights.fmt.percent', { value: groupDigits(shortPercent(value), orgNumberLocale()) });
     case 'DISTANCE':
-      return t('insights.fmt.km', { value: groupDigits(shorten(value, 1), NUMBER_LOCALE) });
+      return t('insights.fmt.km', { value: groupDigits(shorten(value, 1), orgNumberLocale()) });
     case 'COUNT':
-      return groupDigits(dropZeroDecimal(shorten(value, 1)), NUMBER_LOCALE);
+      return groupDigits(dropZeroDecimal(shorten(value, 1)), orgNumberLocale());
     case 'DURATION':
       return duration(value);
     case 'CURRENCY': {
       const { negative, abs } = unsigned(value);
-      return currencyAround(groupDigits(abs, NUMBER_LOCALE), negative, currency);
+      return currencyAround(groupDigits(abs, orgNumberLocale()), negative, currency);
     }
   }
 }
@@ -104,7 +102,7 @@ export function formatFull(raw: Dec | null | undefined, unit: KpiUnit, currency?
   const value = checked(raw, unit);
   if (value === null) return '—';
   if (unit === 'CURRENCY') return formatTile(value, unit, currency);
-  const grouped = groupDigits(value, NUMBER_LOCALE);
+  const grouped = groupDigits(value, orgNumberLocale());
   if (unit === 'PERCENT') return t('insights.fmt.percent', { value: grouped });
   if (unit === 'DISTANCE') return t('insights.fmt.km', { value: grouped });
   if (unit === 'DURATION') return t('insights.fmt.minutesExact', { m: grouped });
@@ -173,7 +171,7 @@ export function changeView(kv: Pick<KpiValue, 'unit' | 'direction' | 'previous' 
   const short = shorten(raw, 1);
   const up = !short.startsWith('-') && short !== '0.0';
   const down = short.startsWith('-');
-  const abs = groupDigits(short.replace(/^-/, ''), NUMBER_LOCALE);
+  const abs = groupDigits(short.replace(/^-/, ''), orgNumberLocale());
   const signed = `${up ? '+' : down ? '-' : ''}${abs}`;
   const text = kv.unit === 'PERCENT' ? t('insights.fmt.points', { value: signed }) : t('insights.fmt.percent', { value: signed });
   const arrow = up ? 'up' : down ? 'down' : null;

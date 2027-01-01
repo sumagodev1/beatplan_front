@@ -6203,7 +6203,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Correction requests of the people in my scope */
+        /** Correction requests of the people in my scope (att.correction.approve or att.record.view); with att.correction.request alone only my own requests, 403 for the `userId` of another person */
         get: operations["AttendanceAdminController_list"];
         put?: never;
         /** Request a correction of my own attendance (att.correction.request), or on behalf of a person in my att.correction.approve scope (`userId`) */

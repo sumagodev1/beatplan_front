@@ -18,7 +18,7 @@ import { installMockAuth, MOCK_DEV, type MockAuth } from './mock/mockAuth';
 import { claimTab } from './tabClaim';
 import { createAuthzWatch } from './authzWatch';
 import { installPlatformMock } from '@/features/platform/mock';
-import { installRbacMock } from '@/features/rbac/mock';
+import { installRbacMock, mockRequirePermission } from '@/features/rbac/mock';
 import { WEB_PORTAL_ACCESS } from '@/features/rbac/surfaces';
 import type { PortalKey } from '@/store/session';
 
@@ -38,7 +38,7 @@ export const mockAuth: MockAuth | null = isMockMode ? installMockAuth(mockServer
  */
 if (mockAuth) {
   installRbacMock(mockServer, mockAuth);
-  installPlatformMock(mockServer, mockAuth);
+  installPlatformMock(mockServer, { ...mockAuth, requirePermission: (req, key) => mockRequirePermission(mockAuth, req, key) });
   // Phase 5: the hierarchy tree (also makes the RBAC mock's subtree scopes and reporting line follow the tree).
   // Review L8: loaded on demand, so live builds never load it; requests wait until its routes are installed.
   const auth = mockAuth;

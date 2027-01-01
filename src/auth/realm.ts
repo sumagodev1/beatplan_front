@@ -236,11 +236,14 @@ export function createAuthRealm<U>(opts: RealmOptions<U>): AuthRealm<U> {
   });
 
   const loadMe = async (): Promise<U> => {
+    const gen = generation;
     const res = await client.get<U>(opts.paths.me, { schema: opts.meSchema });
+    // signed out, or somebody else signed in, while it was read: the answer belongs to nobody here any more
+    if (gen !== generation) throw new ApiError({ code: 'UNAUTHENTICATED', message: 'signed out meanwhile', status: 401 });
     const refused = opts.accept?.(res.data) ?? null;
     if (refused) {
       await logoutServer();
-      signOut(refused);
+      if (gen === generation) signOut(refused);
       throw new ApiError({ code: refused === 'CHANNEL_NOT_ALLOWED' ? 'CHANNEL_NOT_ALLOWED' : 'UNAUTHENTICATED', message: refused, status: 403 });
     }
     store.setState({ status: 'authenticated', user: res.data, signedOutReason: null });
@@ -268,13 +271,14 @@ export function createAuthRealm<U>(opts: RealmOptions<U>): AuthRealm<U> {
     use: (selector) => useStore(store, selector),
     accessToken: () => tokenAuth.getAccessToken(),
     async establish(tokens) {
-      generation++;
+      const gen = ++generation;
       saveTokens(tokens);
       store.setState({ status: 'loading', signedOutReason: null });
       try {
         return await loadMe();
       } catch (e) {
-        if (store.getState().status !== 'anonymous') signOut(null);
+        // never the session of the next person
+        if (gen === generation && store.getState().status !== 'anonymous') signOut(null);
         throw e;
       }
     },
@@ -292,10 +296,11 @@ export function createAuthRealm<U>(opts: RealmOptions<U>): AuthRealm<U> {
         if (store.getState().status === 'loading') store.setState({ status: 'anonymous' });
         return;
       }
+      const gen = generation;
       try {
         await loadMe();
       } catch (e) {
-        if (store.getState().status === 'anonymous') return;
+        if (gen !== generation || store.getState().status === 'anonymous') return;
         if (isDefinitiveAuthError(e)) signOut(reasonForRefreshError(e));
         else store.setState({ status: 'anonymous' }); // transient: keep the tokens for the next attempt
       }

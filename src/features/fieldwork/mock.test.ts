@@ -368,6 +368,11 @@ describe('visits (§6)', () => {
       const after = await get(`/admin/visits/summary?date=${TODAY}`, S.visitSummarySchema);
       expect(after.rejected).toBe((before.rejected ?? 0) + 1);
       expect(after.unplanned).toBe(before.unplanned - 1);
+      // as the server counts (visitsOfDay): in none of the figures; only its state still lists it
+      const figures = (x: typeof after) => x.completed + x.inProgress + x.missed + x.pending;
+      expect(figures(after)).toBe(figures(before) - 1);
+      const states = (x: typeof after) => x.byStatus.reduce((a, b) => a + b.count, 0);
+      expect(states(after)).toBe(states(before));
     } finally {
       v.flags.splice(v.flags.indexOf('UNPLANNED_REJECTED'), 1);
     }

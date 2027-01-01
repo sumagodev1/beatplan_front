@@ -123,7 +123,8 @@ describe('FilterPicker (§8.2b)', () => {
     render(<Host server={server} initial="u3" onChecked={onChecked} />);
     await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('Person 03'));
     expect(server.calls.some((c) => c.ids?.join() === 'u3')).toBe(true);
-    expect(onChecked).toHaveBeenCalledWith('kept');
+    // reported in the effect after the name is drawn, not in the same step
+    await waitFor(() => expect(onChecked).toHaveBeenCalledWith('kept'));
     expect(screen.getByTestId('value')).toHaveTextContent('u3');
   });
 

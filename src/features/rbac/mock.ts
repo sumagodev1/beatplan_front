@@ -901,6 +901,12 @@ export function mockMergeOrgPolicy(tenantId: string, flat: Record<string, unknow
   return t.orgPolicyVersion;
 }
 
+/** For the mock of another feature: 403 FORBIDDEN `{ permission }` when the caller lacks the key, as the server answers. */
+export function mockRequirePermission(auth: RbacMockAuth, req: MockRequest, key: string) {
+  const c = auth.tenantCaller(req);
+  if (!authzOf(c.tenantId, c.userId).permissions.includes(key)) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: key });
+}
+
 export function installRbacMock(server: MockServer, auth: RbacMockAuth, options: { persist?: boolean } = {}) {
   persist = options.persist ?? true;
   state = (persist && loadJSON<MockRbacState>(KEY)) || { tenants: {} };

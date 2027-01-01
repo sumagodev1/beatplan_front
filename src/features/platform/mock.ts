@@ -1072,6 +1072,8 @@ export interface PlatformMockAuth {
   platformCaller(req: MockRequest): { id: string; name: string; roles: string[] } | null;
   /** Organization of an ORG_ADMIN request (token) or the persona hub's current organization. */
   adminTenant(req: MockRequest): string;
+  /** 403 FORBIDDEN `{ permission }` when the caller lacks the key (the role mock's `mockRequirePermission`). */
+  requirePermission?(req: MockRequest, key: string): void;
   /** E1: end every platform session of a user (disabling them). Optional so older test doubles still fit. */
   revokePlatformSessions?(platformUserId: string): number;
 }
@@ -2324,7 +2326,11 @@ export function installPlatformMock(server: MockServer, auth: PlatformMockAuth, 
     })
 
     /* ---------- organization admin ---------- */
-    .on('GET', '/admin/entitlements', (req) => entitlementsOf(adminTenant(req)))
+    .on('GET', '/admin/entitlements', (req) => {
+      // like the server: a Business Head has the organization portal without org.profile.view
+      auth.requirePermission?.(req, 'org.profile.view');
+      return entitlementsOf(adminTenant(req));
+    })
     .on('GET', '/admin/roles', (req) => {
       adminTenant(req);
       return ORG_ROLES;

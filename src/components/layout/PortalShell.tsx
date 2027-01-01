@@ -110,11 +110,13 @@ export function PortalShell({ portal }: { portal: WebPortal }) {
 /** Enabled modules of the signed-in organization (ORG portal only; null = unknown → nothing hidden). */
 function useOrgModules(portal: WebPortal): Set<string> | null {
   const tenantId = useTenant().id;
+  const perms = usePerms();
   const isOrg = portal === 'ORG';
   const location = useLocation();
   // Re-check on entering the portal and on each top-level section change (entitlements change rarely; cheap call).
   const section = location.pathname.split('/')[2] ?? '';
-  useLoadOrgEntitlements(tenantId, isOrg, section);
+  // The server gives them only with this right (a Business Head has the portal without it): nothing is asked, nothing hidden.
+  useLoadOrgEntitlements(tenantId, isOrg && perms.has('org.profile.view'), section);
   const state = useOrgEntitlements();
   return isOrg && state.tenantKey === tenantId ? state.modules : null;
 }

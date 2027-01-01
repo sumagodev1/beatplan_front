@@ -33,7 +33,7 @@ import { exportsApi } from './api';
 import { DIRECT_ROUTE_MAX_ROWS, knownFormats, LIST_RIGHTS, quotaOf } from './model';
 import { useActor } from '@/features/rbac/hooks';
 import { grantWithin } from '@/features/rbac/channel';
-import type { CustomerExportFilters, ExportCreateRequest, ExportFormat, ExportList } from './schemas';
+import type { CustomerExportFilters, ExportFormat, ExportList, ExportListRequest } from './schemas';
 
 /**
  * Whether the list's total is exactly the file's rows: everything the person may see is inside what they may export
@@ -86,7 +86,7 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   // 'replayed': the server already had this export (same key): one sentence for it, no "started" toast (review).
   const [started, setStarted] = useState<false | 'new' | 'replayed'>(false);
   // not exact: the rows are an upper bound — limits are said as a hint, never a block; the server decides (TOO_MANY_ROWS)
-  const narrower = !useExportRowsExact(list);
+  const rowsExact = useExportRowsExact(list);
   // The key of a start follows the page, the list and the content, not this dialog: after an unclear answer, closing
   // and opening the dialog again and pressing Start sends the same key, so the server makes one file (review D1).
   const attemptKey = useAttemptKey();
@@ -108,6 +108,9 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
   const optionsRefused = options.error instanceof ApiError && NO_JOB.has(options.error.code);
   const optionsFailed = Boolean(options.error) && !optionsRefused;
   const canJob = Boolean(o && o.available && o.lists.includes(list));
+  // P11-C84: a file of the export center is also cut by the area of `report.export.run`; the server says so
+  const centerNarrower = canJob && Boolean(o?.narrower?.includes(list));
+  const narrower = !rowsExact || centerNarrower;
   // Above `syncMaxRows` (the server's figure) a background export; a person who cannot start one downloads directly
   // up to the direct route's own limit (100 000 rows, review: not the 10 000 of the switch).
   const switchAt = o?.syncMaxRows ?? EXPORT_MAX_ROWS;
@@ -139,7 +142,7 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
     sending.current = true;
     setBusy(true);
     setError(null);
-    const payload: ExportCreateRequest = { source: { list }, filters, format };
+    const payload: ExportListRequest = { source: { list }, filters, format };
     try {
       if (mode === 'direct') {
         const f = isDirect(format) ? format : 'CSV';
@@ -252,7 +255,9 @@ export function ListExportDialog({ open, onClose, list, listLabel, filters, filt
             {rows !== null ? (
               <>
                 <p data-testid="list-export-rows">{tn(narrower ? 'insights.export.dialog.rowsUpTo' : 'insights.export.dialog.rows', rows, { rows: fmtNumber(rows) })}</p>
-                {narrower && <p data-testid="list-export-rows-why">{t(`insights.export.dialog.rowsUpToWhy.${list}` as MessageKey)}</p>}
+                {narrower && (
+                  <p data-testid="list-export-rows-why">{t(rowsExact ? 'insights.export.dialog.narrower' : (`insights.export.dialog.rowsUpToWhy.${list}` as MessageKey))}</p>
+                )}
               </>
             ) : (
               <p data-testid="list-export-rows-unknown">{t('insights.export.dialog.rowsUnknown')}</p>

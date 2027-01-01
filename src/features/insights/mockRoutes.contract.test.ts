@@ -29,7 +29,7 @@ function routesOf(install: (server: MockServer) => void): string[] {
 }
 
 /** `/a/{id}/b` of OpenAPI and `/a/:id/b` of the mock as one shape. */
-/** Routes a server builder has announced and not published in docs/openapi.json yet (none since B9 e5ba368). */
+/** Routes a server builder has announced and not published in docs/openapi.json yet (none). */
 const SERVER_PENDING: string[] = [];
 const shape = (path: string) => path.replace(/\{[^}]+\}/g, ':').replace(/:[A-Za-z_][A-Za-z0-9_]*/g, ':');
 

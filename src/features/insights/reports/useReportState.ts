@@ -32,6 +32,10 @@ const PAGE_SIZES = [25, 50, 100] as const;
 export const pickersOf = (def: Pick<ReportDefinition, 'pickers'>) => REPORT_PICKERS.filter((p) => def.pickers.includes(p.kind));
 export const ownFiltersOf = (def: Pick<ReportDefinition, 'filters'>) => def.filters.filter((f) => (OWN_FILTER_KINDS as readonly string[]).includes(f.kind));
 
+/** The table a run shows: the report's own columns, or those of the rows behind one row. */
+export const tableOf = (def: Pick<ReportDefinition, 'columns' | 'defaultColumns' | 'defaultSort' | 'detail'>, groupKey: string | null | undefined): Pick<ReportDefinition, 'columns' | 'defaultColumns' | 'defaultSort'> =>
+  groupKey && def.detail ? def.detail : def;
+
 function ownValue(f: ReportFilterField, raw: string | null): ReportFilterValue | undefined {
   if (raw === null || raw === '') return undefined;
   if (f.kind === 'BOOLEAN') return raw === 'true' ? true : undefined;
@@ -52,6 +56,14 @@ export function periodLength(p: Period, today: string, weekStart: number): numbe
   return d ? daysBetween(d.from, d.to) + 1 : null;
 }
 
+/** What decides which rows a report has, without the settings of the table that is shown. */
+const rowsOf = (p: URLSearchParams) =>
+  [...p]
+    .filter(([k]) => !['cols', 'sort', 'q', 'page', 'group', 'view'].includes(k) && !k.startsWith('up.'))
+    .map((x) => x.join('='))
+    .sort()
+    .join('&');
+
 export function useReportState(def: ReportDefinition) {
   const [search, setSearch] = useSearchParams();
   const searchRef = useRef(search);
@@ -60,7 +72,6 @@ export function useReportState(def: ReportDefinition) {
   });
   const pickers = useMemo(() => pickersOf(def), [def]);
   const own = useMemo(() => ownFiltersOf(def), [def]);
-  const keys = useMemo(() => new Set(def.columns.map((c) => c.key)), [def]);
 
   const state = useMemo(() => {
     const period = periodFromSearch(search, { preset: def.defaultPeriod });
@@ -75,13 +86,17 @@ export function useReportState(def: ReportDefinition) {
       if (v !== undefined) values[f.key] = v;
     }
     const includeInactive = def.includeInactive && search.get('inactive') === '1';
+    // the rows behind a row have columns of their own (§4.2a no. 9)
+    const groupKey = def.detail ? search.get('group') || null : null;
+    const table = tableOf(def, groupKey);
+    const keys = new Set(table.columns.map((c) => c.key));
     const asked = search
       .get('cols')
       ?.split(',')
       .filter((k) => keys.has(k));
     const columns = asked?.length ? [...new Set(asked)] : null;
     const [sortKey, sortDir] = (search.get('sort') ?? '').split(':');
-    const sortable = def.columns.find((c) => c.key === sortKey && c.sortable);
+    const sortable = table.columns.find((c) => c.key === sortKey && c.sortable);
     const sort = sortable && (sortDir === 'ASC' || sortDir === 'DESC') ? { key: sortKey, dir: sortDir as 'ASC' | 'DESC' } : null;
     const q = (search.get('q') ?? '').trim().slice(0, 80);
     const sizeRaw = Number(search.get('size'));
@@ -90,9 +105,8 @@ export function useReportState(def: ReportDefinition) {
         ? (sizeRaw as 25 | 50 | 100)
         : ((def.pageSizes.find((s) => (PAGE_SIZES as readonly number[]).includes(s)) ?? 25) as 25 | 50 | 100);
     const page = Math.max(1, Math.min(100_000, Number.parseInt(search.get('page') ?? '1', 10) || 1));
-    const groupKey = def.detail ? search.get('group') || null : null;
     return { period, ids, values, includeInactive, columns, sort, q, page, pageSize, groupKey };
-  }, [search, def, pickers, own, keys]);
+  }, [search, def, pickers, own]);
 
   /** Change the address; anything but the page starts again at page 1. */
   const update = useCallback(
@@ -100,6 +114,8 @@ export function useReportState(def: ReportDefinition) {
       const start = new URLSearchParams(searchRef.current);
       const next = change(start) ?? start;
       if (!opts.keepPage) next.delete('page');
+      // other rows than before (period, filter, page size): the page of the groups kept for "Back to groups" is another one now
+      if (rowsOf(next) !== rowsOf(searchRef.current)) next.delete('up.page');
       // the same address again (a double click on Next before the page was drawn) adds nothing to the history
       if (next.toString() === new URLSearchParams(searchRef.current).toString()) return;
       searchRef.current = next;
@@ -143,10 +159,31 @@ export function useReportState(def: ReportDefinition) {
           n.delete('sort');
           if (n.toString() !== before) return;
           // nothing chosen at all: the report's usual order is the closed column; another column that may be sorted
-          const other = def.columns.find((c) => c.sortable && c.key !== field);
+          const other = tableOf(def, n.get('group')).columns.find((c) => c.sortable && c.key !== field);
           if (other) n.set('sort', `${other.key}:ASC`);
         }),
-      setGroup: (g: string | null) => update((n) => void (g ? n.set('group', g) : n.delete('group')), { push: true }),
+      /**
+       * Columns, order, search and page belong to the table that is shown: they start afresh in the rows behind a row,
+       * and those of the groups wait in the address (`up.…`) until "Back to groups".
+       */
+      setGroup: (g: string | null) =>
+        update(
+          (n) => {
+            const inside = n.has('group');
+            for (const k of ['cols', 'sort', 'q', 'page']) {
+              const own = n.get(k);
+              n.delete(k);
+              if (g && !inside && own) n.set(`up.${k}`, own);
+              if (g) continue;
+              const before = n.get(`up.${k}`);
+              n.delete(`up.${k}`);
+              if (before) n.set(k, before);
+            }
+            if (g) n.set('group', g);
+            else n.delete('group');
+          },
+          { push: true, keepPage: true },
+        ),
     }),
     [update, def],
   );

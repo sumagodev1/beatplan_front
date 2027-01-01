@@ -45,6 +45,14 @@ describe('notification links', () => {
     expect(linkTarget(link('targets'), paths('EMPLOYEE', '/me'))).toBe('/me/targets');
     expect(linkTarget(link('sync'), paths('ORG', '/org'))).toBeNull();
   });
+  it('Phase 11 B10: target.shortfall opens the achievement of its person or unit in its period', () => {
+    const user = { periodId: 'pe-1', subjectKind: 'USER', subjectId: 'u-1' };
+    expect(linkTarget(link('targets', user), paths('ORG', '/org'))).toBe('/org/targets?tab=achievement&period=pe-1&user=u-1');
+    expect(linkTarget(link('targets', { ...user, subjectKind: 'NODE', subjectId: 'n-1' }), paths('MANAGER', '/mgr'))).toBe('/mgr/targets?tab=achievement&period=pe-1&node=n-1');
+    expect(linkTarget(link('targets', user), paths('EMPLOYEE', '/me'))).toBe('/me/targets?period=pe-1');
+    // a kind this web does not know: the page, never a wrong subject
+    expect(linkTarget(link('targets', { ...user, subjectKind: 'TEAM' }), paths('ORG', '/org'))).toBe('/org/targets');
+  });
   it('sim run 2 N3: approval.decided opens the requester’s own item (every params object also carries requestId)', () => {
     const me = paths('EMPLOYEE', '/me');
     const rq = { requestId: 'rq-1' };
@@ -62,7 +70,8 @@ describe('notification links', () => {
   it('Phase 11 W4: a finished or failed export opens my exports in the organization portal (the server sends no link)', () => {
     for (const templateKey of ['export.ready', 'export.failed']) {
       expect(linkTarget({ templateKey, link: null } as never, paths('ORG', '/org'))).toBe('/org/reports/exports');
-      expect(linkTarget({ templateKey, link: null } as never, paths('MANAGER', '/mgr'))).toBeNull();
+      expect(linkTarget({ templateKey, link: null } as never, paths('MANAGER', '/mgr'))).toBe('/mgr/reports/exports');
+      expect(linkTarget({ templateKey, link: null } as never, paths('EMPLOYEE', '/me'))).toBeNull();
     }
   });
 

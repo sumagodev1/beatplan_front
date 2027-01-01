@@ -14,6 +14,8 @@ interface Viewing {
   title: string;
   url: string | null;
   broken: boolean;
+  /** This copy of the photo is without the place it was taken (I may not see exact places). */
+  noPlace?: boolean;
 }
 
 /** `[open(fileId, title), element]` — render `element` once in the screen. */
@@ -23,7 +25,7 @@ export function useFileViewer(): [(fileId: string, title: string) => Promise<voi
     setV({ title, url: null, broken: false });
     try {
       const ticket = await filesApi.download(fileId);
-      setV({ title, url: ticket.url, broken: false });
+      setV({ title, url: ticket.url, broken: false, noPlace: ticket.positionRemoved });
     } catch (e) {
       setV(null);
       toast.failed(e, errorMessage(e));
@@ -40,6 +42,11 @@ export function useFileViewer(): [(fileId: string, title: string) => Promise<voi
           <img src={v.url} alt={v.title} className="max-h-[70vh] max-w-full rounded-md object-contain" onError={() => setV({ ...v, broken: true })} />
         )}
       </div>
+      {v.noPlace && (
+        <p className="mt-3 text-sm text-ink-2" data-testid="p9-file-no-place">
+          {t('p11.file.noPlace')}
+        </p>
+      )}
       {v.url && (
         <p className="mt-3 text-right text-sm">
           <a href={v.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand-700 hover:underline">

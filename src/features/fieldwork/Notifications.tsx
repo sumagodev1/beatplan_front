@@ -10,12 +10,14 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Bell, BellOff, CheckCheck, FileText, Inbox, Radio, ScrollText, Settings2, SlidersHorizontal } from 'lucide-react';
 import { getLocale, hasMessage, t, type MessageKey } from '@/i18n';
+import { usePerms } from '@/hooks';
 import { useSession } from '@/store/session';
 import { ApiError } from '@/api';
 import { Badge, Button, Card, Checkbox, DataTable, Drawer, EmptyState, Field, FilterBar, Input, PageHeader, SavingFieldset, Select, Switch, Tabs, Textarea, type Column } from '@/components/ui';
 import { ActionError, LoadingState, Pager, useDebounced, usePaged } from '@/features/platform/ui';
 import { errorMessage } from '@/features/platform/errors';
 import { labelOf } from '@/features/studio/hooks';
+import { PERMS8 } from '@/features/planning/perms';
 import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { confirm, toast } from '@/store/toast';
@@ -78,11 +80,12 @@ export function useUnreadCount(enabled: boolean): number | null {
  * productive-rule notice (§13.B1) opens the Policy Center of the organization portal — only its policy editors get it;
  * an export notice (§6.7) opens my exports.
  */
+const exportsPage = (paths: ReturnType<typeof useP9Paths>) => (paths.portal === 'ORG' ? '/org/reports/exports' : paths.portal === 'MANAGER' ? '/mgr/reports/exports' : null);
 const NOTICE_LINKS: Record<string, (paths: ReturnType<typeof useP9Paths>) => string | null> = {
   'policy.productive_rule_option': (paths) => (paths.portal === 'ORG' ? '/org/settings?tab=policies' : null),
-  // Phase 11 §6.7: an export of mine is ready or failed — my exports list (the organization portal holds it, §9).
-  'export.ready': (paths) => (paths.portal === 'ORG' ? '/org/reports/exports' : null),
-  'export.failed': (paths) => (paths.portal === 'ORG' ? '/org/reports/exports' : null),
+  // Phase 11 §6.7: an export of mine is ready or failed — my exports list (organization and team portal, §9).
+  'export.ready': exportsPage,
+  'export.failed': exportsPage,
 };
 
 /** Where a notification's link opens in this portal (the target screen re-checks permission and scope). */
@@ -156,8 +159,15 @@ export function linkTarget(n: Pick<NotificationItem, 'link'> & { templateKey?: s
           : id('planId')
             ? `/me/beat-plan/${id('planId')}`
             : '/me/beat-plan';
-    case 'targets':
-      return org ? '/org/targets' : mgr ? '/mgr/targets' : '/me/targets';
+    case 'targets': {
+      // `target.shortfall` (B10): the achievement of the person or unit the notice is about, in its period
+      const period = pick('periodId');
+      const subject = pick('subjectId');
+      const kind = p.subjectKind === 'USER' ? 'user' : p.subjectKind === 'NODE' ? 'node' : null;
+      if (paths.portal === 'EMPLOYEE') return period ? `/me/targets?period=${period}` : '/me/targets';
+      const base = org ? '/org/targets' : '/mgr/targets';
+      return period && subject && kind ? `${base}?tab=achievement&period=${period}&${kind}=${subject}` : base;
+    }
     case 'customer':
       return org ? (id('customerId') ? `/org/customers/${id('customerId')}` : '/org/customers') : null;
     case 'roles':
@@ -183,6 +193,8 @@ export function linkTarget(n: Pick<NotificationItem, 'link'> & { templateKey?: s
 export function NotificationInbox({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
   const fmt = useFieldFormat();
   const paths = useP9Paths();
+  // a target shortfall also reaches people whose role has no targets screen (the demo's Field Employee): text without a link
+  const seesTargets = usePerms().any(...PERMS8.targetView);
   const [status, setStatus] = useState<NotificationStatus>('all');
   const [rows, setRows] = useState<NotificationItem[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -252,7 +264,7 @@ export function NotificationInbox({ compact = false, onNavigate }: { compact?: b
       ) : (
         <ul className="divide-y divide-line rounded-xl border border-line bg-surface" aria-label={t('p9.notif.list')}>
           {rows.map((n) => {
-            const to = linkTarget(n, paths);
+            const to = n.link?.route === 'targets' && !seesTargets ? null : linkTarget(n, paths);
             const { title: nTitle, body: nBody } = notificationText(n);
             const title = (
               <span className="flex flex-wrap items-center gap-1.5">

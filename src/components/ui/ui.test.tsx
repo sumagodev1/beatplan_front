@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Plus, Settings } from 'lucide-react';
 import { Button, IconButton } from './Button';
 import { DataTable, type Column } from './DataTable';
-import { Field, Input } from './Form';
+import { Field, Input, MultiSelect } from './Form';
 import { Dialog, Drawer } from './Overlay';
 
 describe('Button', () => {
@@ -182,6 +182,23 @@ describe('accessibility: keyboard rows, field descriptions, modal focus', () => 
     expect(opener).toHaveFocus();
   });
 
+  it('Escape closes the open list of a MultiSelect, not the dialog around it', async () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} title="Share">
+        <MultiSelect options={[{ value: 'a', label: 'Manager' }]} value={[]} onChange={() => undefined} placeholder="Choose roles" />
+      </Dialog>,
+    );
+    const button = screen.getByRole('button', { name: 'Choose roles' });
+    await userEvent.click(button);
+    await userEvent.click(screen.getByRole('option', { name: 'Manager' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('option')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(button).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
   it('Escape closes only the top-most overlay (dialog over drawer)', async () => {
     const closeDrawer = vi.fn();
     function Host() {
@@ -199,5 +216,37 @@ describe('accessibility: keyboard rows, field descriptions, modal focus', () => 
     expect(screen.queryByRole('dialog', { name: 'Confirm' })).toBeNull();
     expect(closeDrawer).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Device' })).toHaveFocus();
+  });
+});
+
+describe('MultiSelect', () => {
+  const options = [{ value: 'a', label: 'North' }];
+  it.each([
+    ['its own aria-label first', 'Regions', 'Areas', 'Regions'],
+    ['else the label of its field', undefined, 'Areas', 'Areas'],
+    ['else its placeholder', undefined, undefined, 'Choose'],
+  ])('the open list is named: %s', async (_n, own, field, name) => {
+    render(
+      <Field label={field}>
+        <MultiSelect aria-label={own} options={options} value={[]} onChange={() => {}} placeholder="Choose" />
+      </Field>,
+    );
+    const button = document.querySelector('[aria-haspopup=listbox]')!;
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(within(screen.getByRole('listbox', { name })).getAllByRole('option')).toHaveLength(1);
+  });
+  it.each([
+    ['the field and that nothing is chosen', 'Areas', [], 'Areas: Choose'],
+    ['the field and what is chosen', 'Areas', ['a'], 'Areas: North'],
+    ['its own text without a field', undefined, [], 'Choose'],
+  ])('the button says %s', (_n, field, value, name) => {
+    render(
+      <Field label={field} hint="Where the person works">
+        <MultiSelect options={options} value={value} onChange={() => {}} placeholder="Choose" />
+      </Field>,
+    );
+    expect(screen.getByRole('button', { name })).toHaveAccessibleDescription('Where the person works');
   });
 });

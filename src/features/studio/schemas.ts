@@ -369,6 +369,7 @@ export const formSubmissionSchema = z.object({
   /** Round 3: the customer's name (visit form answers keep the visit's customer). */
   customerName: nstr,
   data: z.record(z.string(), z.unknown()),
+  positionsHidden: z.literal(true).optional(),
   submittedBy: z.string(),
   submittedByName: nstr,
   operationId: z.string(),
@@ -577,6 +578,8 @@ export const recordWorkflowViewSchema = z.object({
   pendingApprovalRequestId: nstr,
   available: z.array(availableTransitionSchema),
   history: z.array(transitionLogSchema),
+  /** §4.2d (P11-B192): a place in the evidence of a step is left out, because I may not see where that person was. */
+  positionsHidden: z.literal(true).optional(),
 });
 export type RecordWorkflowView = z.infer<typeof recordWorkflowViewSchema>;
 
@@ -701,6 +704,8 @@ export const approvalRequestDetailSchema = approvalInboxItemSchema.extend({
   comment: nstr,
   decidedAt: nstr,
   record: z.object({
+    /** B6d (P11-B179): places in this record were left out (they are null), because I may not see where the person was. */
+    positionsHidden: z.literal(true).optional(),
     id: z.string(),
     entityKey: z.string(),
     title: z.string(),

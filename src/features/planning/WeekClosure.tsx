@@ -48,9 +48,10 @@ export default function WeekClosurePage() {
   const lastEnded = periods.data ? [...periods.data].reverse().find((x) => x.endDate < today) : undefined;
   const periodId = params.get('period') || lastEnded?.id || currentPeriod(periods.data, today)?.id || '';
   const nodeId = params.get('node') || '';
-  // Closing cannot be taken back: figures and button belong to the week, level and page chosen now, or there are none.
+  // Closing cannot be taken back: figures and button belong to the week and level chosen now, or there are none. Another
+  // page of the people is the same week: the list stays until the next one is here, and the keyboard focus with it.
   const res = useAsyncFor(
-    JSON.stringify([periodId, nodeId, page]),
+    JSON.stringify([periodId, nodeId]),
     periodId && canView && tab === 'summary' ? () => closureApi.summary({ periodId, nodeId: nodeId || undefined, page, pageSize: 25 }) : null,
     [periodId, nodeId, page, tab, canView],
   );

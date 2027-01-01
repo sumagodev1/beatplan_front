@@ -143,7 +143,10 @@ function RulesTab({ list }: { list: ReturnType<typeof useStudioCached<RuleSummar
 /* ---------------- entity context: fields (condition vars) + workflow actions (triggers) ---------------- */
 function useEntityContext(entityKey: string | null) {
   const perms = useStudioPerms();
-  const entity = useStudioCached(`entity:${entityKey}`, () => entitiesApi.get(entityKey!), Boolean(entityKey) && perms.entityManage);
+  // a rule can also stand on work of the product itself (leave, attendance corrections); only own record types have a definition to read
+  const entities = useStudioCached('entities', () => entitiesApi.list(), perms.entityManage);
+  const own = Boolean(entityKey) && (entities.data ?? []).some((e) => e.key === entityKey);
+  const entity = useStudioCached(`entity:${entityKey}`, () => entitiesApi.get(entityKey!), own && perms.entityManage);
   const def = entity.data?.published ?? entity.data?.draft ?? null;
   const wfKey = def?.workflowKey ?? null;
   const wf = useStudioCached(`wf:${wfKey}`, () => workflowsApi.get(wfKey!), Boolean(wfKey) && perms.workflowManage);
@@ -162,8 +165,8 @@ function useEntityContext(entityKey: string | null) {
       .filter((f) => !['section', 'repeat', 'photo', 'file', 'signature', 'geo'].includes(f.type))
       .map((f) => ({ path: f.key, label: fieldLabel(f), kind: varKind(f.type), options: Array.isArray(f.options) ? f.options.map((o) => ({ value: o.value, label: labelOf(o.labels, o.value) })) : undefined, optionSource: typeof f.options === 'string' ? f.options : undefined }));
     const vars: ConditionVar[] = [...fieldVars, { path: 'state', label: t('ar.var.state'), kind: states.length ? 'choice' : 'text', options: states }, { path: 'requester.id', label: t('ar.var.requester'), kind: 'text' }];
-    return { schema, states, actions, vars, workflowKey: wfKey, loading: entity.loading || wf.loading };
-  }, [def, wf.data, wfKey, entity.loading, wf.loading]);
+    return { schema, states, actions, vars, workflowKey: wfKey, loading: entities.loading || entity.loading || wf.loading };
+  }, [def, wf.data, wfKey, entities.loading, entity.loading, wf.loading]);
 }
 
 function RuleEditor({ ruleKey }: { ruleKey: string }) {

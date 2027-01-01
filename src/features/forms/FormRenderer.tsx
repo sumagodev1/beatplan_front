@@ -64,6 +64,8 @@ export interface FormRendererProps {
    * stored value (never recomputed), option fields show the label as text, and no validation errors are shown.
    */
   reviewMode?: boolean;
+  /** Review mode: places were left out of these values (`positionsHidden`), and an empty place cannot be told from one left out: it says both. */
+  placesHidden?: boolean;
   /** Phase 10 §8.1: file purpose of photo / file / signature uploads (default FORM_FILE, what the forms service references). */
   uploadPurpose?: string;
   /**
@@ -132,7 +134,7 @@ export function engineContextOf(authz: Pick<ServerAuthz, 'userId' | 'roleKeys'> 
   return { ...context, today: context?.today ?? orgDayOf(now), data: engineContextData(authz, context?.data) };
 }
 
-export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate, lockedFields, autoNumberField, reviewMode, uploadPurpose = FORM_FILE_PURPOSE, onPendingChange }: FormRendererProps) {
+export function FormRenderer({ schema, values, onChange, context, loadOptions, showAllErrors, serverErrors, disabled, compact, idPrefix = 'f', onEvaluate, lockedFields, autoNumberField, reviewMode, placesHidden, uploadPurpose = FORM_FILE_PURPOSE, onPendingChange }: FormRendererProps) {
   const options = useOptionSources(schema, loadOptions);
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const authz = useServerAuthz((s) => s.authz);
@@ -194,7 +196,7 @@ export function FormRenderer({ schema, values, onChange, context, loadOptions, s
     });
     pendingCb.current?.(list);
   }, []);
-  const env: Env = { uploadPurpose, ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled) || Boolean(reviewMode), idPrefix, values, locked, autoNumberField: autoNumberField ?? null, review: Boolean(reviewMode) };
+  const env: Env = { uploadPurpose, ev, errorsAt, showAll: Boolean(showAllErrors), touched, touch, options, disabled: Boolean(disabled) || Boolean(reviewMode), idPrefix, values, locked, autoNumberField: autoNumberField ?? null, review: Boolean(reviewMode), placesHidden: Boolean(reviewMode && placesHidden) };
   return (
     <UploadStatusContext.Provider value={report}>
     <SetAtContext.Provider value={setAt}>
@@ -234,6 +236,7 @@ interface Env {
   locked: ReadonlySet<string>;
   autoNumberField: string | null;
   review: boolean;
+  placesHidden: boolean;
   /** File purpose of photo / file / signature uploads (Phase 10 §8.1). */
   uploadPurpose: string;
 }
@@ -391,7 +394,7 @@ function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: {
         <ReadList values={Array.isArray(value) ? (value as string[]) : []} opts={opts} />
       ) : (
         <div data-testid={`field-${path}`}>
-          <MultiSelect options={opts.map((o) => ({ value: o.value, label: o.label }))} value={Array.isArray(value) ? (value as string[]) : []} onChange={(v) => { onChange(v); blur(); }} />
+          <MultiSelect aria-label={label} options={opts.map((o) => ({ value: o.value, label: o.label }))} value={Array.isArray(value) ? (value as string[]) : []} onChange={(v) => { onChange(v); blur(); }} />
         </div>
       );
       break;
@@ -411,7 +414,7 @@ function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: {
           <ReadList values={Array.isArray(value) ? (value as string[]) : []} opts={opts} />
         ) : (
           <div data-testid={`field-${path}`}>
-            <MultiSelect options={opts.map((o) => ({ value: o.value, label: o.label }))} value={Array.isArray(value) ? (value as string[]) : []} onChange={(v) => { onChange(v); blur(); }} />
+            <MultiSelect aria-label={label} options={opts.map((o) => ({ value: o.value, label: o.label }))} value={Array.isArray(value) ? (value as string[]) : []} onChange={(v) => { onChange(v); blur(); }} />
           </div>
         );
       else control = <Select {...common} value={typeof value === 'string' ? value : ''} placeholder={optsState === 'loading' ? t('common.loading') : '—'} options={opts.map((o) => ({ value: o.value, label: o.label }))} onChange={(v) => onChange(v || undefined)} />;
@@ -432,6 +435,14 @@ function FieldControl({ f, path, value, onChange, env, compact, hiddenForMe }: {
       control = <SignatureField id={id} value={typeof value === 'string' ? value : ''} disabled={readOnly} label={label} purposeKey={env.uploadPurpose} required={required} onChange={(v) => { onChange(v); blur(); }} setLatest={(v) => { setAt(path, v); blur(); }} testId={`field-${path}`} />;
       break;
     case 'geo':
+      if (env.placesHidden && (value === null || value === undefined)) {
+        control = (
+          <p id={id} className="text-sm text-ink-2" data-testid={`field-${path}`}>
+            {t('p11.place.hiddenField')}
+          </p>
+        );
+        break;
+      }
       control = <GeoInput id={id} value={value} disabled={readOnly} onChange={(v) => { onChange(v); blur(); }} testId={`field-${path}`} />;
       break;
     case 'repeat':

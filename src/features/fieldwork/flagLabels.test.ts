@@ -18,6 +18,8 @@ const NOT_FLAGS = new Set(['CORRECTION', 'REJECTED', 'RETURNED', 'FLAG', 'BLOCK'
 const NOT_A_FLAG_AT = [
   // the category of a visit's state, beside the flag UNPLANNED_REJECTED (P11-C78)
   { file: 'insights/facts/day-visits.ts', value: 'OPEN' },
+  // the approval state of an unplanned visit in the visits report
+  { file: 'insights/reports/datasets/visits.ts', value: 'PENDING' },
 ];
 
 function filesOf(dir: string): string[] {

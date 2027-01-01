@@ -40,9 +40,11 @@ import { labelOf } from '@/features/studio/hooks';
 import { ErrorState } from '@/features/planning/states';
 import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
+import { correctionDates, shiftOfDay } from './nightShift';
 import { attendanceApi, filesApi, type CorrectionCreate } from './api';
 import { useFileViewer } from './FileViewer';
 import { CORRECTION_KINDS, PERSON_STATES, type AttendanceToday, type CorrectionKind, type CorrectionRow, type ExportJob, type MyAttendanceDay, type RegisterDay } from './schemas';
+import { PlacesHidden } from './PlacesHidden';
 import { ATTENDANCE_FLAGS, codeWord, FlagBadges, requestTone, Tile, useData, useFieldFormat, useP9, useMyUserId } from './ui';
 import { visitsDoneText } from './visitsText';
 import { attendanceTotalsView, otherStatusCodes } from './attendanceTotals';
@@ -610,6 +612,7 @@ export function DayDrawer({ id, onClose, mine = false, onChanged }: { id: string
               { label: t('p9.att.visitsDay'), value: visitsDoneText(d.visits, d.visits.completed) },
             ]}
           />
+          {d.positionsHidden && <PlacesHidden />}
           {d.selfie && (
             <div className="flex items-center gap-2 text-sm">
               <span className="text-ink-2">{t('p9.att.selfie')}</span>
@@ -656,6 +659,7 @@ export function DayDrawer({ id, onClose, mine = false, onChanged }: { id: string
               subject={own ? undefined : { userId: d.userId, name: d.userName }}
               fixedDate={d.day.date}
               shift={{ start: d.day.expectedStart, end: d.day.expectedEnd }}
+              ownCheckInAt={d.day.checkInAt}
               onClose={() => setCorrecting(false)}
               onDone={() => {
                 setCorrecting(false);
@@ -986,6 +990,8 @@ export function CorrectionRequestDialog({
   subject,
   fixedDate,
   shift,
+  ownCheckInAt,
+  days,
 }: {
   onClose: () => void;
   onDone: (row: CorrectionRow) => void;
@@ -995,6 +1001,10 @@ export function CorrectionRequestDialog({
   fixedDate?: string;
   /** The day's shift — the requested times start from it. */
   shift?: { start: string | null; end: string | null };
+  /** The check-in the day already has: a missing check-out follows it (a night shift ends on the next day). */
+  ownCheckInAt?: string | null;
+  /** My days on screen: where the date is chosen here, its shift and check-in are looked up in them. */
+  days?: readonly MyAttendanceDay[];
 }) {
   const reasons = useMaster('attendance_correction_reason');
   const workTypes = useMaster('work_type');
@@ -1016,7 +1026,10 @@ export function CorrectionRequestDialog({
   const needWork = kind === 'WORK_TYPE';
   const remarkNeeded = reasons.metaOf(reasonCode)?.remarkRequired === true;
   const ready = Boolean(reasonCode && date && (!needIn || HHMM.test(inAt)) && (!needOut || HHMM.test(outAt)) && (!needWork || workTypeCode) && (!remarkNeeded || remark.trim()));
-  const iso = (hhmm: string) => orgLocalToInstant(date, hhmm);
+  // P11-B182: a night shift belongs to the day it began; its times after midnight lie on the next day
+  const day = fixedDate ? undefined : days?.find((d) => d.date === date);
+  const on = correctionDates({ date, shift: day ? shiftOfDay(day) : shift, ownCheckInAt: day ? day.checkInAt : ownCheckInAt, inAt: needIn ? inAt : '', outAt: needOut ? outAt : '' });
+  const nextDay = (d: string) => (date && d !== date ? t('p11.att.nextDay', { date: fmt.date(d) }) : undefined);
   const run = async () => {
     setBusy(true);
     setError(null);
@@ -1025,8 +1038,8 @@ export function CorrectionRequestDialog({
         date,
         kind,
         reasonCode,
-        ...(needIn ? { requestedCheckInAt: iso(inAt) } : {}),
-        ...(needOut ? { requestedCheckOutAt: iso(outAt) } : {}),
+        ...(needIn ? { requestedCheckInAt: orgLocalToInstant(on.in, inAt) } : {}),
+        ...(needOut ? { requestedCheckOutAt: orgLocalToInstant(on.out, outAt) } : {}),
         ...(needWork ? { workTypeCode } : {}),
         ...(remark.trim() ? { remark: remark.trim() } : {}),
         ...(subject ? { userId: subject.userId } : {}),
@@ -1070,12 +1083,12 @@ export function CorrectionRequestDialog({
           />
         </Field>
         {needIn && (
-          <Field label={t('p9.att.checkIn')} htmlFor="p9-corr-in" required>
+          <Field label={t('p9.att.checkIn')} htmlFor="p9-corr-in" required hint={nextDay(on.in)}>
             <Input id="p9-corr-in" type="time" value={inAt} onChange={(e) => setInAt(e.target.value)} />
           </Field>
         )}
         {needOut && (
-          <Field label={t('p9.att.checkOut')} htmlFor="p9-corr-out" required>
+          <Field label={t('p9.att.checkOut')} htmlFor="p9-corr-out" required hint={nextDay(on.out)}>
             <Input id="p9-corr-out" type="time" value={outAt} onChange={(e) => setOutAt(e.target.value)} />
           </Field>
         )}
@@ -1245,7 +1258,9 @@ export function MyAttendancePage() {
       {asking && (
         <CorrectionRequestDialog
           fixedDate={asking === 'new' ? undefined : asking.date}
-          shift={asking === 'new' ? undefined : { start: asking.shift?.start ?? asking.expectedStart, end: asking.shift?.end ?? asking.expectedEnd }}
+          shift={asking === 'new' ? undefined : (shiftOfDay(asking) ?? undefined)}
+          ownCheckInAt={asking === 'new' ? undefined : asking.checkInAt}
+          days={res.data?.days}
           onClose={() => setAsking(null)}
           onDone={done}
         />

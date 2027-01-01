@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { openCode } from '@/api/codes';
 import type { components } from '@/api/generated/schema';
 import type { CustomerQuery } from '@/features/orgcore/api';
+import type { ReportRunRequest } from '../reports/schemas';
 
 export const EXPORT_FORMATS = ['CSV', 'XLSX', 'PDF'] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
@@ -66,6 +67,8 @@ export const exportOptionsSchema = z
     /** false: exports (`data_export`) are not in the plan. */
     available: z.boolean(),
     lists: z.array(z.string()),
+    /** Lists whose file can hold fewer records than the screen shows (P11-C84); left out when there is none. */
+    narrower: z.array(z.string()).optional(),
     formats: z.array(z.object({ format: openCode(EXPORT_FORMATS), maxRows: z.number().int() }).loose()),
     /** Up to this many rows the screen uses its direct download (EXPORT_MAX_ROWS). */
     syncMaxRows: z.number().int(),
@@ -81,14 +84,23 @@ type Api = components['schemas'];
 /** The customer list's filters a background export takes (strict on the server: nothing else). */
 export type CustomerExportFilters = Api['CustomerExportFilters'];
 
-/** POST /reports/exports (strict on the server: nothing else). */
-export interface ExportCreateRequest {
+/** POST /reports/exports for a list (strict on the server: nothing else). */
+export interface ExportListRequest {
   source: { list: ExportList };
   /** Required in the generated type (the server defaults it to {}); the web always sends the filters in force. */
   filters: CustomerExportFilters;
   format: ExportFormat;
   locale?: Api['ExportCreateRequest']['locale'];
 }
+/** … for a report: its run request without paging, so the file holds what the screen shows (§6.1). */
+export type ExportReportRequest = { source: { report: string }; format: ExportFormat } & Omit<ReportRunRequest, 'page' | 'pageSize'>;
+/** … for a saved view exactly as it is stored: nothing else may be sent with it (P11-B181). */
+export type ExportViewRequest = { source: { view: string }; format: ExportFormat };
+/** … for a query of the builder as it is on screen. */
+export type ExportQueryRequest = { source: { query: Record<string, unknown> }; format: ExportFormat };
+export type ExportCreateRequest = ExportListRequest | ExportReportRequest | ExportViewRequest | ExportQueryRequest;
+/** A file without its format: what a screen hands to the export dialog. */
+export type ExportSubject = Omit<ExportReportRequest, 'format'> | Omit<ExportViewRequest, 'format'> | Omit<ExportQueryRequest, 'format'>;
 
 // ---- Agreement with the generated server types (compile time) ----
 /** Named keys of a type, without index signatures (the loose schemas add `[k: string]: unknown`). */
@@ -106,10 +118,10 @@ export type ExportContractChecks = [
   Assert<Same<Named<ExportLink>, keyof Api['ExportDownload']>>,
   Assert<Same<Named<z.output<typeof exportOptionsSchema>>, keyof Api['ExportOptions']>>,
   // What the web sends is what the server takes; formats and statuses are the server's.
-  Assert<[ExportCreateRequest] extends [Api['ExportCreateRequest']] ? true : false>,
+  Assert<[ExportListRequest] extends [Api['ExportCreateRequest']] ? true : false>,
   Assert<Same<ExportFormat, Api['ExportCreateRequest']['format']>>,
   Assert<Same<ExportStatus, Api['ExportJob']['status']>>,
-  Assert<Same<ExportList, Api['ExportSourceRef']['list']>>,
+  Assert<Same<ExportList, Extract<Api['ExportSourceRef'], { list: unknown }>['list']>>,
   // The customer list's filters (its query without page, size and order) are all filters the export takes.
   Assert<Same<Exclude<keyof CustomerQuery, 'page' | 'pageSize' | 'sort' | keyof CustomerExportFilters>, never>>,
   Assert<[Omit<CustomerQuery, 'page' | 'pageSize' | 'sort'>] extends [CustomerExportFilters] ? true : false>,

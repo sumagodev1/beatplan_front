@@ -20,6 +20,7 @@ import { errorMessage } from '@/features/platform/errors';
 import { FormRenderer, type Values } from '@/features/forms/FormRenderer';
 import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
 import type { Field, FieldError, FormSchema } from '@/features/forms/engine';
+import { PlacesHidden } from '@/features/fieldwork/PlacesHidden';
 import { hierarchyApi } from '@/features/hierarchy/api';
 import { orgAdminApi } from '@/features/platform/api';
 import { toast } from '@/store/toast';
@@ -423,7 +424,7 @@ function RecordValues({ entity, record }: { entity: PublishedEntity; record: Ent
 }
 
 /* ---------------- workflow ---------------- */
-function RecordWorkflow({ entity, record, states }: { entity: PublishedEntity; record: EntityRecord; states: Map<string, StateInfo> }) {
+export function RecordWorkflow({ entity, record, states }: { entity: PublishedEntity; record: EntityRecord; states: Map<string, StateInfo> }) {
   const epoch = useStudioEpoch((s) => s.epoch);
   const view = useAsync(() => recordsApi.workflow(entity.key, record.id), [entity.key, record.id, record.version, epoch]);
   const [run, setRun] = useState<AvailableTransition | null>(null);
@@ -459,6 +460,7 @@ function RecordWorkflow({ entity, record, states }: { entity: PublishedEntity; r
       </section>
       <section aria-labelledby="rec-history-h">
         <h3 id="rec-history-h" className="mb-2 text-sm font-semibold text-ink-1">{t('rec.history')}</h3>
+        {v.positionsHidden && <PlacesHidden className="mb-3" />}
         {v.history.length ? (
           <div data-testid="rec-history">
             <Timeline

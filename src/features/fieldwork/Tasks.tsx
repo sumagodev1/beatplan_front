@@ -40,6 +40,7 @@ import { DeniedState } from '@/features/rbac/ui';
 import { toast } from '@/store/toast';
 import { tasksApi, type TaskCreate } from './api';
 import type { TaskAction, TaskDetail, TaskHistory, TaskRow } from './schemas';
+import { PlacesHidden } from './PlacesHidden';
 import { StateLabel, useWorkflowStateOptions, useData, useFieldFormat, useP9, historyTitle, useStateLabel, useMyUserId, usePolicyValue } from './ui';
 
 type Scope = 'all' | 'mine' | 'created';
@@ -367,6 +368,7 @@ export function TaskDrawer({ id, onClose, onChanged }: { id: string; onClose: ()
         <LoadingState />
       ) : (
         <div className="space-y-4" data-testid="p9-task-detail">
+          {d.positionsHidden && <PlacesHidden />}
           {d.description && <p className="text-sm whitespace-pre-wrap text-ink-2">{d.description}</p>}
           <KeyValue
             items={[

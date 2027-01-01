@@ -72,6 +72,20 @@ describe('Targets', () => {
     await expectErrorWithRetry(api.periodsList, RETRY());
   });
 
+  it('a notice about a week: loading until the weeks are known, an error with retry when they fail, never “no period”', async () => {
+    grant('target.record.view');
+    const months = await api.periodsList({ kind: 'MONTH' } as never);
+    api.periodsList.mockImplementation((q: { kind?: string }) => (q?.kind === 'WEEK' ? never() : Promise.resolve(months)));
+    const first = show('/org/targets?tab=achievement&period=week-9');
+    await waitFor(() => expect(api.periodsList).toHaveBeenCalledWith(expect.objectContaining({ kind: 'WEEK' })));
+    await expectLoading(LOADING());
+    expect(screen.queryByText(t('p8.period.noneHere'))).toBeNull();
+    first.unmount();
+    api.periodsList.mockImplementation((q: { kind?: string }) => (q?.kind === 'WEEK' ? Promise.reject(serverError()) : Promise.resolve(months)));
+    show('/org/targets?tab=achievement&period=week-9');
+    await expectErrorWithRetry(api.periodsList, RETRY());
+  });
+
   it('error: the targets failed; retry asks again', async () => {
     grant('target.record.view');
     api.targetsList.mockRejectedValue(serverError());
@@ -121,7 +135,7 @@ describe('My targets', () => {
     grant('target.record.view');
     show();
     expect(await screen.findByText(t('p8.targets.noAchievement'))).toBeInTheDocument();
-    expect(screen.queryByTestId('p8-my-targets')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
   it('error with retry', async () => {

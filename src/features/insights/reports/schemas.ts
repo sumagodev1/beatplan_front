@@ -12,8 +12,8 @@ import { z } from 'zod';
 import { kpiValueSchema } from '../answerSchemas';
 import { PERIOD_PRESETS, type Period } from '../types';
 
-/** The column types of B6a and those §4.2a adds; any other is shown as text. */
-export const REPORT_COLUMN_TYPES = ['TEXT', 'COUNT', 'NUMBER', 'MONEY', 'PERCENT', 'DISTANCE', 'DURATION', 'DATE', 'DATETIME', 'BOOLEAN', 'LABEL', 'LABELS', 'PERSON', 'CUSTOMER'] as const;
+/** The column types of B6a, those §4.2a adds and those of B6c (a node; a node or a person); any other is shown as text. */
+export const REPORT_COLUMN_TYPES = ['TEXT', 'COUNT', 'NUMBER', 'MONEY', 'PERCENT', 'DISTANCE', 'DURATION', 'DATE', 'DATETIME', 'BOOLEAN', 'LABEL', 'LABELS', 'PERSON', 'CUSTOMER', 'METERS', 'NODE', 'SUBJECT'] as const;
 export type ReportColumnType = (typeof REPORT_COLUMN_TYPES)[number];
 const isColumnType = (v: string): v is ReportColumnType => (REPORT_COLUMN_TYPES as readonly string[]).includes(v);
 /** `type` as sent; `kind` = how this web shows it (TEXT for a type it does not know). */
@@ -21,7 +21,7 @@ const columnTypeSchema = z.string();
 export const columnKind = (type: string): ReportColumnType => (isColumnType(type) ? type : 'TEXT');
 
 /** Why a cell or total is empty although the work may exist (B6a); an empty cell without a reason has nothing. */
-export const NO_CELL_REASONS = ['SCOPE', 'BUILDING', 'RETENTION', 'NO_BASE'] as const;
+export const NO_CELL_REASONS = ['SCOPE', 'BUILDING', 'RETENTION', 'NO_BASE', 'WHOLE_MONTHS', 'PARTIAL', 'NOT_OPEN'] as const;
 export type NoCellReason = (typeof NO_CELL_REASONS)[number];
 /** A reason this web does not know is kept as a string and said in general words. */
 const reasonsSchema = z.record(z.string(), z.string()).optional().catch(undefined);
@@ -33,6 +33,10 @@ const codedSchema = z.object({ code: z.string(), label: z.string() });
 const personSchema = z.object({ id: z.string(), code: z.string().nullable(), name: z.string(), node: z.string().nullable(), inactive: z.literal(true).optional() });
 /** §4.2a no. 5: `{ id, code, name }` of a customer. */
 const customerCellSchema = z.object({ id: z.string(), code: z.string().nullable().optional(), name: z.string() });
+/** §13.B6c: a place of a tree with its level; `inactive`: it was removed. */
+const nodeSchema = z.object({ id: z.string(), code: z.string(), name: z.string(), level: z.object({ code: z.string(), label: z.string() }).loose(), inactive: z.literal(true).optional() });
+/** §13.B6c (RPT-23): a node or a person with a target; another kind is kept and shown by its name. */
+const subjectSchema = z.object({ kind: z.string(), id: z.string(), code: z.string().nullable(), name: z.string(), inactive: z.literal(true).optional() });
 /**
  * A cell: string (numbers are decimal strings), boolean, null, one or several coded values, a person or (§4.2a) a
  * customer. Anything else is kept as `unknown` and shown as "—" instead of failing the whole answer.
@@ -43,6 +47,10 @@ export type ReportCell = unknown;
 export const personCellSchema = personSchema.loose();
 export const customerCellOfSchema = customerCellSchema.loose();
 export const codedCellSchema = codedSchema.loose();
+export const nodeCellSchema = nodeSchema.loose();
+export const subjectCellSchema = subjectSchema.loose();
+/** §4.2d: metres; `over` — the real distance is more than `value` (the organization's limit for people without exact places). */
+export const metersCellSchema = z.object({ value: z.string(), over: z.boolean().optional() }).loose();
 export type PersonCell = z.infer<typeof personSchema>;
 export type CustomerCell = z.infer<typeof customerCellSchema>;
 export type CodedCell = z.infer<typeof codedSchema>;
@@ -105,8 +113,22 @@ export const reportDefinitionSchema = z
     includeInactive: z.boolean(),
     filters: z.array(reportFilterFieldSchema),
     pageSizes: z.array(z.number().int()),
-    /** §4.2a no. 9 (with B6b): the columns of the rows behind a group (`groupKey`). */
-    detail: z.array(reportColumnSchema).optional().catch(undefined),
+    /** What a row is: a person, a customer, a group or a record. */
+    subject: z.string().optional(),
+    /**
+     * P11-C84: may my file hold fewer records than the screen? Absent: by my permissions there is no file of this report.
+     */
+    exportNarrower: z.boolean().optional(),
+    /** §4.2a no. 9 (B6b): the rows behind a row (a run with `groupKey`) have these columns; null: there are none. */
+    detail: z
+      .object({
+        columns: z.array(reportColumnSchema),
+        defaultColumns: z.array(z.string()),
+        defaultSort: z.object({ key: z.string(), dir: z.enum(['ASC', 'DESC']) }),
+        hiddenFields: z.array(z.string()),
+      })
+      .loose()
+      .nullish(),
   })
   .loose();
 export type ReportDefinition = z.infer<typeof reportDefinitionSchema>;
@@ -132,6 +154,7 @@ export const reportResultSchema = z
   .object({
     code: z.string(),
     title: z.string(),
+    subject: z.string().optional(),
     period: z.object({ from: z.string(), to: z.string() }).loose(),
     currency: z.string(),
     columns: z.array(reportColumnSchema),
@@ -194,3 +217,14 @@ export const reportSettingsSchema = z
   })
   .loose();
 export type ReportSettings = z.infer<typeof reportSettingsSchema>;
+
+/**
+ * §4.2c, §13.B6c: whose own figures the totals line shows (`totals.cells.node` in RPT-16 and RPT-17, `.subject` in
+ * RPT-23), also when that column is not shown. Null: the totals add the rows, as in every other report.
+ */
+export function totalsOf(cells: Record<string, unknown>): { key: 'node' | 'subject'; name: string } | null {
+  const node = nodeCellSchema.safeParse(cells.node);
+  if (node.success) return { key: 'node', name: node.data.name };
+  const subject = subjectCellSchema.safeParse(cells.subject);
+  return subject.success ? { key: 'subject', name: subject.data.name } : null;
+}

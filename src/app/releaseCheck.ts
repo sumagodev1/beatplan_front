@@ -7,8 +7,8 @@
 
 /** The insights routes of §9 per portal (paths relative to the portal base). */
 export const INSIGHTS_ROUTES: Record<string, readonly string[]> = {
-  ORG_ROUTES: ['', 'reports', 'reports/view/:reportCode', 'reports/builder', 'reports/exports', 'calendar', 'map', 'settings/dashboards', 'settings/kpis'],
-  MANAGER_ROUTES: ['', 'performance', 'reports', 'reports/view/:reportCode', 'calendar', 'map'],
+  ORG_ROUTES: ['', 'reports', 'reports/view/:reportCode', 'reports/builder', 'reports/saved/:viewId', 'reports/exports', 'calendar', 'map', 'settings/dashboards', 'settings/kpis'],
+  MANAGER_ROUTES: ['', 'performance', 'reports', 'reports/view/:reportCode', 'reports/saved/:viewId', 'reports/exports', 'calendar', 'map'],
   EMPLOYEE_ROUTES: ['', 'calendar'],
 };
 

@@ -31,8 +31,10 @@ import { useTerm } from '@/hooks';
 import { bumpApprovalsBadge } from './badge';
 import { humanTitle, periodFromData } from './period';
 import { factsBesideTitle, useFactsLine, useMasterNames, useTitleText } from './facts';
+import { PlacesHidden } from '@/features/fieldwork/PlacesHidden';
 import { codeText, usePlanFormat } from '@/features/planning/ui';
 import { PlanLoadWarnings, loadWarningsOf } from '@/features/planning/LoadWarnings';
+import { CorrectionRequestSnapshot } from '@/features/fieldwork/CorrectionSnapshot';
 import { LeaveRequestSnapshot } from '@/features/fieldwork/LeaveSnapshot';
 
 export type InboxPortal = 'ORG' | 'MANAGER';
@@ -349,6 +351,8 @@ export function RequestDrawer({ id, onClose, onChanged }: { id: string; onClose:
               </div>
             ) : r.entityKey === 'leave_request' ? (
               <LeaveRequestSnapshot data={r.record.data} />
+            ) : r.entityKey === 'attendance_correction' ? (
+              <CorrectionRequestSnapshot data={r.record.data} />
             ) : periodFromData(r.record.data) ? (
               <PeriodSummary data={r.record.data} />
             ) : (
@@ -471,7 +475,12 @@ function PeriodSummary({ data }: { data: Record<string, unknown> }) {
 function ReviewRecord({ r }: { r: ApprovalRequestDetail }) {
   const context = useMemo(() => ({ data: { entityKey: r.entityKey, recordId: r.record.id, state: r.record.stateKey } }), [r.entityKey, r.record.id, r.record.stateKey]);
   if (!r.form.schema) return null;
-  return <FormRenderer schema={r.form.schema} values={r.record.data} onChange={noop} reviewMode loadOptions={loadOptions} context={context} idPrefix="ai-rec" />;
+  return (
+    <>
+      {r.record.positionsHidden && <PlacesHidden className="mb-3" />}
+      <FormRenderer schema={r.form.schema} values={r.record.data} onChange={noop} reviewMode placesHidden={r.record.positionsHidden} loadOptions={loadOptions} context={context} idPrefix="ai-rec" />
+    </>
+  );
 }
 const noop = () => undefined;
 

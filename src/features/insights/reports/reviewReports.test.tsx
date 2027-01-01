@@ -157,6 +157,14 @@ describe('W5 review: answers, order, pages, search, chart', () => {
     expect(await screen.findByTestId('report-table')).toBeTruthy();
     expect(run).toHaveBeenLastCalledWith('RPT-01', expect.objectContaining({ sort: { key: 'person', dir: 'ASC' } }));
   });
+  it('the usual order is marked in the header, and its column can be turned around', async () => {
+    const run = vi.fn(async () => answer());
+    renderPage({ definition: async () => reportDefinitionSchema.parse({ ...DEF, defaultSort: { key: 'day', dir: 'DESC' } }), run });
+    const head = await screen.findByRole('columnheader', { name: /Date/ });
+    expect(head).toHaveAttribute('aria-sort', 'descending');
+    fireEvent.click(within(head).getByRole('button'));
+    await waitFor(() => expect(run).toHaveBeenLastCalledWith('RPT-01', expect.objectContaining({ sort: { key: 'day', dir: 'ASC' } })));
+  });
   it('a number filter waits until typing stops: one run for "480", not three; a number out of its range is not sent', async () => {
     const run = vi.fn(async () => answer());
     renderPage({ definition: async () => DEF, run });
@@ -166,7 +174,10 @@ describe('W5 review: answers, order, pages, search, chart', () => {
     expect(box).toHaveValue(480);
     await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
     expect(run).toHaveBeenLastCalledWith('RPT-01', expect.objectContaining({ filters: expect.objectContaining({ min: 480 }) }));
+    expect(box).not.toHaveAttribute('aria-invalid', 'true');
     fireEvent.change(box, { target: { value: '9999' } });
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Not used. Enter a whole number from 1 to 1440.')).toBeTruthy();
     await new Promise((r) => setTimeout(r, 450));
     expect(run).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByTestId('go-back'));

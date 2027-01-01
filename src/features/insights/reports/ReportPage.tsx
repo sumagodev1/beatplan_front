@@ -9,13 +9,16 @@
  *   screen readers), the table with server order and paging, the totals of ALL matching rows, a reason for every empty
  *   value, a mark on values of a closed week changed since (`changedSinceClosure`), the columns I may not see
  *   (`hiddenFields`) and why people are missing in the list (`hiddenPeopleWhy`, one sentence each, at the totals).
+ * - `?view=<id>`: opened from a saved view of this report (§5.4) — its name, and saving what I change into it or as a new
+ *   one (`report.builder.use`). A file (W4) holds the columns, filters, order and search on screen; offered when the
+ *   definition says a file is possible (`exportNarrower` is there), also for a period too long for the page.
  * - States: loading, empty, error with Retry, no permission / module off (403), not found (404), too slow (503
  *   REPORT_TIMEOUT: narrow the filters), busy (429 TOO_MANY_RUNNING: try again shortly), a period longer than allowed
  *   (`maxDays`, also when the server says so), sorting by a column I may not see (403 FIELD_NOT_ALLOWED).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
-import { CalendarClock, Columns3, FileBarChart, FileQuestion, RefreshCcw, RotateCcw, Timer, Undo2 } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { CalendarClock, Columns3, FileBarChart, FileDown, FileQuestion, RefreshCcw, RotateCcw, Timer, Undo2 } from 'lucide-react';
 import { ApiError } from '@/api';
 import { useAsync } from '@/auth/hooks';
 import { Outdated, useAnswer } from '../useAnswer';
@@ -27,6 +30,11 @@ import { Badge, Button, Callout, Checkbox, DataTable, EmptyState, Field, Input, 
 import { Pager } from '@/features/platform/ui';
 import { detailReason } from '@/features/platform/errors';
 import { insightsApi } from '../api';
+import { builderApi, type BuilderApi } from '../builder/api';
+import { searchOfStandardView, standardQueryOf } from '../builder/standardView';
+import type { SavedView } from '../builder/schemas';
+import { ViewActions } from '../builder/ViewActions';
+import { FileExportDialog } from '../exports/FileExportDialog';
 import { FilterPicker, type FetchFilterOptions } from '../FilterPicker';
 import { InsightAnswer, InsightNotes } from '../InsightAnswer';
 import { KpiTile } from '../KpiTile';
@@ -36,8 +44,8 @@ import { useInsightFormat } from '../useInsightFormat';
 import { reportsApi } from './api';
 import { cellText, isNumeric, ReportCellView, type CellFormat } from './cells';
 import { HelpTip } from './HelpTip';
-import type { ReportColumn, ReportDefinition, ReportFilterField, ReportResult } from './schemas';
-import { periodLength, REPORT_PICKERS, runRequestOf, useReportState, type PickerParam, type ReportState } from './useReportState';
+import { totalsOf, type ReportColumn, type ReportDefinition, type ReportFilterField, type ReportResult } from './schemas';
+import { periodLength, REPORT_PICKERS, runRequestOf, tableOf, useReportState, type PickerParam, type ReportState } from './useReportState';
 
 type Api = Pick<typeof reportsApi, 'definition' | 'run'>;
 
@@ -46,8 +54,11 @@ export interface ReportPageProps {
   /** The list of reports of this portal (breadcrumb and "back"). */
   backTo: string;
   backLabel: string;
+  /** Where my exports are in this portal; none: no files here. */
+  exportsPath?: string;
   api?: Api;
   fetchOptions?: FetchFilterOptions;
+  viewsApi?: BuilderApi;
 }
 
 const isCode = (e: unknown, code: string) => e instanceof ApiError && e.code === code;
@@ -58,8 +69,13 @@ function maxDaysOf(e: unknown): number | null {
   const hit = issues.find((i) => i.path === 'filters.period' && i.code === 'OUT_OF_RANGE');
   return typeof hit?.params?.maxDays === 'number' ? hit.params.maxDays : null;
 }
+/** §13.B6c (RPT-23): targets are set for a week or a month, so another period is refused. */
+const periodNotAllowed = (e: unknown) =>
+  isCode(e, 'VALIDATION_FAILED') &&
+  Array.isArray((e as ApiError).details) &&
+  ((e as ApiError).details as { path?: string; code?: string }[]).some((i) => i.path === 'filters.period' && i.code === 'NOT_ALLOWED');
 
-export function ReportPage({ code, backTo, backLabel, api = reportsApi, fetchOptions = insightsApi.filterOptions }: ReportPageProps) {
+export function ReportPage({ code, backTo, backLabel, exportsPath, api = reportsApi, fetchOptions = insightsApi.filterOptions, viewsApi = builderApi }: ReportPageProps) {
   const def = useAsync(() => api.definition(code), [code]);
   const crumbs = [{ label: backLabel, to: backTo }, { label: def.data?.title ?? code }];
   if (isCode(def.error, 'NOT_FOUND'))
@@ -82,13 +98,17 @@ export function ReportPage({ code, backTo, backLabel, api = reportsApi, fetchOpt
     <>
       <PageHeader title={def.data?.title ?? code} description={def.data?.description ?? undefined} breadcrumbs={crumbs} icon={FileBarChart} badge={<Badge>{code}</Badge>} />
       <InsightAnswer loading={def.loading && !def.data} error={def.error} onRetry={def.reload} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
-        {def.data && <ReportRun key={def.data.code} def={def.data} api={api} fetchOptions={fetchOptions} />}
+        {def.data && <ReportRun key={def.data.code} def={def.data} api={api} fetchOptions={fetchOptions} backTo={backTo} exportsPath={exportsPath} viewsApi={viewsApi} />}
       </InsightAnswer>
     </>
   );
 }
 
-function ReportRun({ def, api, fetchOptions }: { def: ReportDefinition; api: Api; fetchOptions: FetchFilterOptions }) {
+function ReportRun({ def, api, fetchOptions, backTo, exportsPath, viewsApi }: { def: ReportDefinition; api: Api; fetchOptions: FetchFilterOptions; backTo: string; exportsPath?: string; viewsApi: BuilderApi }) {
+  const [names, setNames] = useState<Partial<Record<PickerParam, string>>>({});
+  const [file, setFile] = useState(false);
+  // the row whose rows are shown, by its words; from an address alone only its key is known, and that says nothing
+  const [opened, setOpened] = useState<{ key: string; name: string } | null>(null);
   const s = useReportState(def);
   const fmt = useInsightFormat();
   const today = orgDayOf();
@@ -105,7 +125,8 @@ function ReportRun({ def, api, fetchOptions }: { def: ReportDefinition; api: Api
   // the answer belongs to its request: other filters, order or page dim the old one at once (useAnswer, Outdated)
   const res = useAnswer(ready && !tooLong ? () => api.run(def.code, request) : null, key);
   const serverMax = maxDaysOf(res.error);
-  const shownColumns = res.data?.columns ?? def.columns.filter((c) => (s.columns ?? def.defaultColumns).includes(c.key));
+  const table = tableOf(def, s.groupKey);
+  const shownColumns = res.data?.columns ?? table.columns.filter((c) => (s.columns ?? table.defaultColumns).includes(c.key));
   const f: CellFormat = { date: fmt.date, dateTime: fmt.dateTime, currency: res.data?.currency };
   const labelOfFilter = useCallback(
     (k: string) => {
@@ -119,8 +140,34 @@ function ReportRun({ def, api, fetchOptions }: { def: ReportDefinition; api: Api
     [def.filters],
   );
 
+  // P11-C84: without the field, my permissions allow no file of this report
+  const mayFile = Boolean(exportsPath) && def.exportNarrower !== undefined;
+  const fileTooLong = days !== null && days > def.fileMaxDays;
+  const fileButton = mayFile ? (
+    <Button size="sm" variant="secondary" icon={FileDown} disabled={!ready} onClick={() => setFile(true)} data-testid="report-export">
+      {t('insights.export.dialog.open')}
+    </Button>
+  ) : undefined;
+  const { page: _page, pageSize: _pageSize, ...fileRequest } = request;
+  const words = [
+    ...('preset' in s.period
+      ? [{ label: t('insights.reports.period'), value: t(`insights.period.${s.period.preset}`) }]
+      : 'from' in s.period
+        ? [{ label: t('insights.reports.period'), value: t('insights.period.range', { from: fmt.date(s.period.from), to: fmt.date(s.period.to) }) }]
+        : []),
+    ...s.pickers.filter((p) => s.ids[p.param]).map((p) => ({ label: t(p.label), value: names[p.param] ?? t('insights.builder.valueUnnamed') })),
+    ...s.own.filter((x) => s.values[x.key] !== undefined).map((x) => ({ label: x.label, value: ownWords(x, s.values[x.key]) })),
+    ...(s.includeInactive ? [{ label: t('insights.reports.includeInactive'), value: t('insights.reports.yes') }] : []),
+    ...(s.groupKey ? [{ label: t('insights.reports.groupRow'), value: opened?.key === s.groupKey ? opened.name : t('insights.reports.groupRowUnnamed') }] : []),
+    ...(s.q ? [{ label: t('insights.export.f.search'), value: s.q }] : []),
+  ];
+
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
+        <SavedReportView def={def} s={s} ready={ready} backTo={backTo} api={viewsApi} />
+        {fileButton}
+      </div>
       <section aria-label={t('insights.filters.title')} className="space-y-3 rounded-2xl border border-line p-4" data-testid="report-filters">
         <div className="flex flex-wrap items-end gap-3">
           <PeriodPicker value={s.period} onChange={s.setPeriod} today={today} />
@@ -143,6 +190,7 @@ function ReportRun({ def, api, fetchOptions }: { def: ReportDefinition; api: Api
                   s.setPicker(p.param, id);
                 }}
                 onChecked={(c) => onChecked(p.param, s.ids[p.param], c)}
+                onName={(n) => setNames((x) => (x[p.param] === (n ?? undefined) ? x : { ...x, [p.param]: n ?? undefined }))}
                 fetchOptions={fetchOptions}
               />
             ))}
@@ -154,13 +202,101 @@ function ReportRun({ def, api, fetchOptions }: { def: ReportDefinition; api: Api
       </section>
 
       {tooLong || serverMax !== null ? (
-        <EmptyState icon={Timer} title={tn('insights.reports.tooLong', serverMax ?? def.maxDays)} description={t('insights.reports.tooLongHint')} />
+        <EmptyState icon={Timer} title={tn('insights.reports.tooLong', serverMax ?? def.maxDays)} description={t(fileButton && !fileTooLong ? 'insights.reports.tooLongFile' : 'insights.reports.tooLongHint')} action={fileTooLong ? undefined : fileButton} />
       ) : (
-        <RunAnswer def={def} s={s} res={res} ready={ready} f={f} shownColumns={shownColumns} labelOfFilter={labelOfFilter} />
+        <RunAnswer onOpen={(key, name) => setOpened({ key, name })} exportAction={fileButton} def={def} s={s} res={res} ready={ready} f={f} shownColumns={shownColumns} labelOfFilter={labelOfFilter} />
+      )}
+      {file && exportsPath && (
+        <FileExportDialog
+          open
+          onClose={() => setFile(false)}
+          name={def.title}
+          subject={{ source: { report: def.code }, ...fileRequest }}
+          filterWords={words}
+          rows={res.current?.pagination.total ?? null}
+          narrower={def.exportNarrower}
+          blocked={fileTooLong ? tn('insights.export.dialog.filePeriod', def.fileMaxDays, { n: def.fileMaxDays }) : null}
+          exportsPath={exportsPath}
+        />
       )}
     </div>
   );
 }
+
+/** The value of an own filter in words. */
+function ownWords(x: ReportFilterField, v: unknown): string {
+  if (typeof v === 'boolean') return t(v ? 'insights.reports.yes' : 'insights.reports.no');
+  if (!Array.isArray(v)) return String(v);
+  return formatList(v.map((k) => x.options?.find((o) => o.value === k)?.label ?? String(k)));
+}
+
+/** §5.4: the saved view this page was opened from, and saving what is on screen. */
+function SavedReportView({ def, s, ready, backTo, api }: { def: ReportDefinition; s: ReportState; ready: boolean; backTo: string; api: BuilderApi }) {
+  const [search] = useSearchParams();
+  const navigate = useNavigate();
+  const id = search.get('view');
+  const got = useAsync(id ? () => api.view(id) : null, [id]);
+  // a view of another report, or one that is gone, is not named here; the report itself stays as it is
+  const loaded = id && got.data?.id === id && got.data.report === def.code ? got.data : null;
+  // the view as first loaded stays until I save, rename or share it: every load again in the background may bring what
+  // somebody else saved meanwhile, and saving mine over that silently would take it away (their version is asked for)
+  const [kept, setKept] = useState<SavedView | null>(null);
+  if (loaded && kept?.id !== id) setKept(loaded);
+  const view = kept && kept.id === id && kept.report === def.code ? kept : null;
+  const query = standardQueryOf(runRequestOf(s));
+  const of = (q: unknown) => {
+    const p = new URLSearchParams(searchOfStandardView(q));
+    p.sort();
+    return p.toString();
+  };
+  const open = (v: { id: string; query: unknown }) => void navigate(`${backTo}/view/${encodeURIComponent(def.code)}?${searchOfStandardView(v.query ?? query, v.id)}`, { replace: v.id === id });
+  if (id && got.loading && !got.data) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="report-view">
+      {view && loaded && loaded.version > view.version && (
+        <Callout
+          tone="warning"
+          className="w-full"
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setKept(loaded);
+                open(loaded);
+              }}
+              data-testid="report-view-load-newer"
+            >
+              {t('insights.dash.loadNewer')}
+            </Button>
+          }
+        >
+          <span data-testid="report-view-newer">{t('insights.builder.newer')}</span>
+        </Callout>
+      )}
+      {view && <span className="text-sm font-semibold text-ink-1">{view.name}</span>}
+      <ViewActions
+        view={view}
+        current={ready && !s.groupKey ? { source: 'STANDARD', report: def.code, query } : null}
+        dirty={Boolean(view) && of(view!.query) !== of(query)}
+        defaultName={def.title}
+        api={api}
+        onStale={got.reload}
+        onView={(v, savedQuery) => {
+          // the answer to a change has neither the question nor what is withheld from me: these were read with the view
+          if (v.id === id) setKept({ ...v, query: savedQuery ?? view?.query, withheld: view?.withheld ?? v.withheld });
+          else open(v);
+        }}
+        onDeleted={() => void navigate(`${backTo}?tab=${view && !view.mine ? 'shared' : 'mine'}`)}
+      />
+    </div>
+  );
+}
+
+const inRange = (n: number, min?: number, max?: number) => Number.isInteger(n) && (min === undefined || n >= min) && (max === undefined || n <= max);
+/** A number that is not used is said so: the figures below still belong to the one before. */
+const rangeText = (min?: number, max?: number) =>
+  min !== undefined && max !== undefined ? t('insights.reports.number.range', { min, max }) : min !== undefined ? t('insights.reports.number.min', { min }) : max !== undefined ? t('insights.reports.number.max', { max }) : t('insights.reports.number.whole');
 
 /** A number is sent a moment after typing stops, like the search: each run is work for the server, and only two may run at once. */
 function NumberFilter({ id, field, value, onChange }: { id: string; field: ReportFilterField; value: number | undefined; onChange: (v: number | undefined) => void }) {
@@ -183,25 +319,25 @@ function NumberFilter({ id, field, value, onChange }: { id: string; field: Repor
   useEffect(() => {
     const n = text === '' ? undefined : Number(text);
     if ((n === undefined ? '' : String(n)) === inUse) return;
-    if (n !== undefined && !(Number.isInteger(n) && (min === undefined || n >= min) && (max === undefined || n <= max))) return;
+    if (n !== undefined && !inRange(n, min, max)) return;
     const timer = setTimeout(() => {
       setSent(n === undefined ? '' : String(n));
       send.current(n);
     }, 350);
     return () => clearTimeout(timer);
   }, [text, inUse, min, max]);
-  return <Input id={id} type="number" inputMode="numeric" min={min} max={max} value={text} onChange={(e) => setText(e.target.value)} />;
+  const wrong = text !== '' && !inRange(Number(text), min, max);
+  return (
+    <Field label={field.label} htmlFor={id} error={wrong ? rangeText(min, max) : null}>
+      <Input id={id} type="number" inputMode="numeric" min={min} max={max} value={text} onChange={(e) => setText(e.target.value)} />
+    </Field>
+  );
 }
 
 function OwnFilter({ field, value, onChange }: { field: ReportFilterField; value: unknown; onChange: (v: string[] | number | boolean | undefined) => void }) {
   const id = `report-own-${field.key}`;
   if (field.kind === 'BOOLEAN') return <Switch checked={value === true} onChange={(on) => onChange(on || undefined)} label={field.label} size="sm" />;
-  if (field.kind === 'NUMBER')
-    return (
-      <Field label={field.label} htmlFor={id}>
-        <NumberFilter id={id} field={field} value={typeof value === 'number' ? value : undefined} onChange={onChange} />
-      </Field>
-    );
+  if (field.kind === 'NUMBER') return <NumberFilter id={id} field={field} value={typeof value === 'number' ? value : undefined} onChange={onChange} />;
   const options = (field.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   const list = Array.isArray(value) ? (value as string[]) : [];
   if (field.single)
@@ -227,7 +363,13 @@ function RunAnswer({
   f,
   shownColumns,
   labelOfFilter,
+  exportAction,
+  onOpen,
 }: {
+  /** The rows behind a row are asked for: its key and its words. */
+  onOpen: (key: string, name: string) => void;
+  /** Too slow for the page: the way to a file. */
+  exportAction?: ReactNode;
   def: ReportDefinition;
   s: ReportState;
   res: { data: ReportResult | undefined; stale: boolean; error: unknown; loading: boolean; reload: () => void };
@@ -264,15 +406,24 @@ function RunAnswer({
   const fieldRefused = isCode(res.error, 'FORBIDDEN') && detailReason((res.error as ApiError).details) === 'FIELD_NOT_ALLOWED';
   const lost = isCode(res.error, 'NOT_FOUND');
   const a = res.data;
+  // the order the rows are in: the chosen one, else the report's usual order (its column is marked too)
+  const order = s.sort ?? tableOf(def, s.groupKey).defaultSort;
   // a page past the end (rows gone since the address was made): said so, with the way to the last page
+  const rowName = (r: Row) => cellText(r.cells[a?.columns[0]?.key ?? ''], a?.columns[0] ?? { type: 'TEXT' }, f) ?? r.key;
   const pastEnd = !!a && a.rows.length === 0 && a.pagination.total > 0 && a.pagination.page > 1;
-  const helpOf = (key: string) => shownColumns.find((c) => c.key === key)?.helpText ?? def.columns.find((c) => c.key === key)?.helpText ?? null;
+  const helpOf = (key: string) => shownColumns.find((c) => c.key === key)?.helpText ?? tableOf(def, s.groupKey).columns.find((c) => c.key === key)?.helpText ?? null;
   const rows: Row[] = a
     ? [
         ...a.rows,
         ...(Object.keys(a.totals.cells).length ? [{ key: '__total', cells: a.totals.cells, reasons: a.totals.reasons, changedSinceClosure: a.totals.changedSinceClosure, total: true as const }] : []),
       ]
     : [];
+  // §4.2c: a chosen node's own figures, not the sum of the rows; the line and a sentence below the table say whose
+  const whose = a ? totalsOf(a.totals.cells) : null;
+  // the totals follow the caller's own area when the rows are nodes of a chosen level (§13.B6c)
+  const ownArea = !whose && a?.subject === 'NODE' && s.values.level !== undefined;
+  // nothing chosen and rows of teams or areas: the line adds the rows; who belongs to none of them is not in it (§13.B6c)
+  const addsRows = !whose && !ownArea && !!a?.rows.length && Object.keys(a.totals.cells).length > 0 && a.subject === 'NODE';
   const columns: Column<Row>[] = (a?.columns ?? shownColumns).map((c, i) => ({
     key: c.key,
     header: c.label,
@@ -280,7 +431,10 @@ function RunAnswer({
     sortable: c.sortable,
     align: isNumeric(c.type) ? 'right' : 'left',
     cell: (r) => {
-      if (r.total && i === 0 && (r.cells[c.key] === null || r.cells[c.key] === undefined) && !r.reasons?.[c.key])
+      const blank = (r.cells[c.key] === null || r.cells[c.key] === undefined) && !r.reasons?.[c.key];
+      if (r.total && whose && (c.key === whose.key || (i === 0 && blank))) return <span className="font-semibold">{t('insights.reports.totalOf', { name: whose.name })}</span>;
+      if (r.total && ownArea && i === 0 && blank) return <span className="font-semibold">{t('insights.reports.totalOwnArea')}</span>;
+      if (r.total && i === 0 && blank)
         return <span className="font-semibold">{tn('insights.reports.total', a?.pagination.total ?? 0)}</span>;
       const view = <ReportCellView value={r.cells[c.key]} column={c} reason={r.reasons?.[c.key]} f={f} />;
       return r.total ? <span className="font-semibold">{view}</span> : view;
@@ -301,7 +455,7 @@ function RunAnswer({
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2">
       <SearchInput value={q} onChange={setQ} placeholder={t('insights.reports.searchRows')} className="w-full sm:w-64" />
-      <ColumnChooser def={def} chosen={s.columns} onChange={s.setColumns} />
+      <ColumnChooser def={tableOf(def, s.groupKey)} chosen={s.columns} onChange={s.setColumns} />
       {s.groupKey && (
         <Button size="sm" variant="ghost" icon={Undo2} onClick={() => s.setGroup(null)}>
           {t('insights.reports.backToGroups')}
@@ -355,9 +509,15 @@ function RunAnswer({
         }
       />
     );
+  if (periodNotAllowed(res.error))
+    return (
+      <div data-testid="report-period-whole">
+        <EmptyState icon={CalendarClock} title={t('insights.reports.weekOrMonth')} description={t('insights.reports.weekOrMonthHint')} />
+      </div>
+    );
   if (lost) return <EmptyState icon={FileQuestion} title={t('insights.reports.choiceGone')} description={t('insights.reports.choiceGoneHint')} />;
   return (
-    <InsightAnswer loading={res.loading && !a} error={res.error} onRetry={res.reload} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
+    <InsightAnswer loading={res.loading && !a} error={res.error} onRetry={res.reload} exportAction={exportAction} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
       {a && (
         <div className="space-y-4">
           <Outdated stale={res.stale} className="space-y-4" testId="report-answer">
@@ -391,7 +551,7 @@ function RunAnswer({
                     </Button>
                   }
                 />
-              ) : a.rows.length === 0 ? (
+              ) : a.rows.length === 0 && !whose ? (
                 <EmptyState compact title={t('insights.reports.noRows')} description={t('insights.reports.noRowsHint')} />
               ) : (
                 <DataTable
@@ -399,15 +559,30 @@ function RunAnswer({
                   columns={columns}
                   rowKey={(r) => r.key}
                   sortMode="server"
-                  sort={s.sort ? { key: s.sort.key, dir: s.sort.dir === 'ASC' ? 'asc' : 'desc' } : null}
-                  onSortChange={(x) => s.setSort(x ? { key: x.key, dir: x.dir === 'asc' ? 'ASC' : 'DESC' } : null)}
-                  onRowClick={def.detail && !s.groupKey ? (r) => !r.total && s.setGroup(r.key) : undefined}
+                  sort={{ key: order.key, dir: order.dir === 'ASC' ? 'asc' : 'desc' }}
+                  // after descending comes the usual order; when that is the descending one itself, the other direction
+                  onSortChange={(x) => s.setSort(x ? { key: x.key, dir: x.dir === 'asc' ? 'ASC' : 'DESC' } : s.sort ? null : { key: order.key, dir: 'ASC' })}
+                  onRowClick={def.detail && !s.groupKey ? (r) => {
+                    if (r.total) return;
+                    onOpen(r.key, rowName(r));
+                    s.setGroup(r.key);
+                  } : undefined}
                   rowLabel={
-                    def.detail && !s.groupKey ? (r) => t('insights.reports.openGroup', { row: cellText(r.cells[a.columns[0]?.key ?? ''], a.columns[0] ?? { type: 'TEXT' }, f) ?? r.key }) : undefined
+                    def.detail && !s.groupKey ? (r) => t('insights.reports.openGroup', { row: rowName(r) }) : undefined
                   }
                   rowClassName={(r) => (r.total ? 'bg-mint/60' : undefined)}
                   pageSize={1000}
                 />
+              )}
+              {whose && !pastEnd && (
+                <p className="border-t border-line px-4 py-2 text-xs text-ink-2" data-testid="report-totals-of">
+                  {t(a.rows.length ? 'insights.reports.totalOfHint' : 'insights.reports.totalOfOnly', { name: whose.name })}
+                </p>
+              )}
+              {addsRows && !pastEnd && (
+                <p className="border-t border-line px-4 py-2 text-xs text-ink-2" data-testid="report-totals-rows">
+                  {t('insights.reports.totalRowsHint')}
+                </p>
               )}
               <HiddenPeople a={a} def={def} s={s} />
             </Outdated>
@@ -521,7 +696,7 @@ function ReportChart({ a, f }: { a: ReportResult; f: CellFormat }) {
 }
 
 /** Which columns the run asks for; none chosen = the report's default columns. */
-function ColumnChooser({ def, chosen, onChange }: { def: ReportDefinition; chosen: string[] | null; onChange: (cols: string[] | null) => void }) {
+function ColumnChooser({ def, chosen, onChange }: { def: Pick<ReportDefinition, 'columns' | 'defaultColumns'>; chosen: string[] | null; onChange: (cols: string[] | null) => void }) {
   const current = chosen ?? def.defaultColumns;
   const toggle = (k: string) => {
     const next = current.includes(k) ? current.filter((x) => x !== k) : def.columns.map((c) => c.key).filter((x) => x === k || current.includes(x));

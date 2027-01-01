@@ -3,13 +3,19 @@
  * group headings, titles and descriptions in my language with the organization's words. Reports from RPT-08 on appear by
  * themselves once the server has them. Search on title, code and description. States: loading, error with Retry, no
  * permission, module off, none to open. A report is opened by a link (keyboard, new tab, back button).
+ *
+ * §5.4: two more tabs (in the address, `?tab=`) — my saved views, and those shared with me with the system's. With
+ * `report.builder.use` the way to the builder stands in the header.
  */
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
-import { ChevronRight, FileBarChart } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
+import { ChevronRight, FileBarChart, Wand2 } from 'lucide-react';
 import { t } from '@/i18n';
 import { useAsync } from '@/auth/hooks';
-import { Card, EmptyState, PageHeader, SearchInput } from '@/components/ui';
+import { usePerms } from '@/hooks';
+import { Button, Card, EmptyState, PageHeader, SearchInput, Tabs } from '@/components/ui';
+import type { BuilderApi } from '../builder/api';
+import { ViewsList } from '../builder/ViewsList';
 import { InsightAnswer } from '../InsightAnswer';
 import { reportsApi } from './api';
 import type { ReportHead } from './schemas';
@@ -20,9 +26,21 @@ export interface ReportsCatalogueProps {
   title: string;
   description?: string;
   api?: Pick<typeof reportsApi, 'list'>;
+  /** Address of a saved view in this portal. */
+  viewLinkTo: (id: string) => string;
+  /** The builder, where this portal has one. */
+  builderPath?: string;
+  viewsApi?: Pick<BuilderApi, 'views'>;
 }
+const TABS = ['standard', 'mine', 'shared'] as const;
+type Tab = (typeof TABS)[number];
 
-export function ReportsCatalogue({ linkTo, title, description, api = reportsApi }: ReportsCatalogueProps) {
+export function ReportsCatalogue({ linkTo, title, description, api = reportsApi, viewLinkTo, builderPath, viewsApi }: ReportsCatalogueProps) {
+  const [search, setSearch] = useSearchParams();
+  const navigate = useNavigate();
+  const mayBuild = usePerms().has('report.builder.use') && Boolean(builderPath);
+  const asked = search.get('tab');
+  const tab: Tab = (TABS as readonly string[]).includes(asked ?? '') ? (asked as Tab) : 'standard';
   const list = useAsync(() => api.list(), []);
   const [q, setQ] = useState('');
   const groups = useMemo(() => {
@@ -39,7 +57,41 @@ export function ReportsCatalogue({ linkTo, title, description, api = reportsApi 
   const none = !!list.data && list.data.reports.length === 0;
   return (
     <>
-      <PageHeader title={title} description={description} icon={FileBarChart} />
+      <PageHeader
+        title={title}
+        description={description}
+        icon={FileBarChart}
+        actions={
+          mayBuild ? (
+            <Button variant="primary" icon={Wand2} onClick={() => void navigate(builderPath!)} data-testid="reports-new">
+              {t('insights.views.new')}
+            </Button>
+          ) : undefined
+        }
+      />
+      <Tabs<Tab>
+        className="mb-4"
+        value={tab}
+        onChange={(k) => setSearch(k === 'standard' ? {} : { tab: k })}
+        items={TABS.map((k) => ({ key: k, label: t(`insights.reports.tab.${k}`) }))}
+      />
+      {tab !== 'standard' && (
+        <ViewsList
+          key={tab}
+          which={tab}
+          linkTo={viewLinkTo}
+          reportTitles={new Map((list.data?.reports ?? []).map((r) => [r.code, r.title]))}
+          api={viewsApi}
+          emptyAction={
+            tab === 'mine' && mayBuild ? (
+              <Link to={builderPath!} className="text-sm font-medium text-brand-700 underline">
+                {t('insights.views.new')}
+              </Link>
+            ) : undefined
+          }
+        />
+      )}
+      {tab === 'standard' && (
       <InsightAnswer
         loading={list.loading && !list.data}
         error={list.error}
@@ -84,6 +136,7 @@ export function ReportsCatalogue({ linkTo, title, description, api = reportsApi 
           </div>
         )}
       </InsightAnswer>
+      )}
     </>
   );
 }

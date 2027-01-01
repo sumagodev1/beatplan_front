@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { ApiError } from '@/api';
+import { t } from '@/i18n';
 import { addDays, orgDayOf } from '@/lib/time';
 import { platformErrorView } from '@/features/platform/errors';
 
@@ -92,6 +93,18 @@ describe('the button belongs to the week chosen now', () => {
     act(() => m.node!('n1', 'North'));
     expect(screen.queryByTestId('p8-close-week')).toBeNull();
     expect(m.summary).toHaveBeenLastCalledWith(expect.objectContaining({ periodId: 'A', nodeId: 'n1' }));
+  });
+
+  it('the next page of the people: the list and the keyboard focus stay until it is here', async () => {
+    m.summary.mockResolvedValue(sum(A, { total: 60, hasMore: true }));
+    await show();
+    const next = screen.getByRole('button', { name: t('p.pager.next') });
+    next.focus();
+    m.summary.mockImplementation(never);
+    fireEvent.click(next);
+    await waitFor(() => expect(m.summary).toHaveBeenLastCalledWith(expect.objectContaining({ periodId: 'A', page: 2 })));
+    expect(document.activeElement).toBe(next);
+    expect(screen.getByTestId('p8-close-week')).toBeInTheDocument();
   });
 
   it('an answer for another week than asked is never shown', async () => {

@@ -31,7 +31,7 @@ import { useExportList } from './useExportList';
 import type { ExportJob } from './schemas';
 import { reasonText } from './texts';
 
-const STAGE_TONE: Record<ExportStage, Tone> = { UNKNOWN: 'neutral', QUEUED: 'neutral', RUNNING: 'blue', BUSY: 'amber', READY: 'green', EXPIRED: 'neutral', FAILED: 'red', CANCELLED: 'neutral' };
+const STAGE_TONE: Record<ExportStage, Tone> = { UNKNOWN: 'neutral', QUEUED: 'neutral', RUNNING: 'blue', BUSY: 'amber', BUILDING: 'amber', READY: 'green', EXPIRED: 'neutral', FAILED: 'red', CANCELLED: 'neutral' };
 
 /** Opens the short-lived link the server gave (a file download, never shown or stored). */
 function openLink(url: string, fileName: string) {
@@ -234,9 +234,9 @@ function JobCard({ job: j, now, busy, onCancel, onDownload, onRepeat }: { job: E
               ? tn(p.estimated ? 'insights.export.progressAbout' : 'insights.export.progress', p.total, { rows: fmtNumber(p.rows), total: fmtNumber(p.total) })
               : tn('insights.export.rows', p.rows, { rows: fmtNumber(p.rows) })}
           </p>
-          {stage === 'BUSY' && (
+          {(stage === 'BUSY' || stage === 'BUILDING') && (
             <p className="mt-1 text-xs text-ink-2" data-testid="export-busy">
-              {t('insights.export.busyNote')}
+              {t(stage === 'BUILDING' ? 'insights.export.buildingNote' : 'insights.export.busyNote')}
             </p>
           )}
         </div>

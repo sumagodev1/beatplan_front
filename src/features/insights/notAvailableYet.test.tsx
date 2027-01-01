@@ -76,21 +76,13 @@ describe('NotAvailableYet', () => {
 
 describe('npm run check:release', () => {
   const script = resolve(__dirname, '../../../scripts/check-release.mjs');
-  it('loads the real routes and is red while a route loads NotAvailableYet or an insights route is not live (as now); no live page reads sample data', () => {
+  it('loads the real routes and passes: every insights route is live, none shows NotAvailableYet, no live page reads sample data', () => {
     const res = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 120_000 });
-    expect(res.status).toBe(1);
-    expect(res.stderr).toContain("ORG_ROUTES 'settings/dashboards' still shows NotAvailableYet");
-    // W7: calendar and map have their screens (B9); W5: the standard reports read the server only (B6a)
-    for (const p of ["'calendar'", "'map'"]) expect(res.stderr).not.toContain(p);
-    for (const p of ["ORG_ROUTES 'reports'", "ORG_ROUTES 'reports/view/:reportCode'", "MANAGER_ROUTES 'reports'", "MANAGER_ROUTES 'reports/view/:reportCode'"])
-      expect(res.stderr).not.toContain(`${p} `);
-    // W2: the four dashboards and Performance read the server only
-    for (const p of ["ORG_ROUTES ''", "MANAGER_ROUTES ''", "MANAGER_ROUTES 'performance'", "EMPLOYEE_ROUTES ''"]) expect(res.stderr).not.toContain(p);
-    // organization settings, devices and profile read the server only since the second review of eeab479
-    for (const p of ["ORG_ROUTES 'settings'", "ORG_ROUTES 'devices'", "'profile'", "'employees/:employeeId'"]) expect(res.stderr).not.toContain(p);
+    expect(res.stderr).not.toContain('NotAvailableYet');
     expect(res.stderr).not.toContain('reads sample data');
-    expect(res.stdout).toContain('checked 135 routes (131 live) in 4 portals');
-    expect(res.stderr).not.toContain("'settings/kpis'");
+    expect(res.stdout).toMatch(/checked \d+ routes \(\d+ live\) in 4 portals/);
+    expect(res.stdout).toContain('every insights route is built and live, and no live page reads sample data');
+    expect(res.status).toBe(0);
   }, 130_000);
 });
 

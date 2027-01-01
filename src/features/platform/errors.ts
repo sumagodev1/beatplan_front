@@ -181,6 +181,11 @@ export function fieldMessage(message: string, params?: Record<string, unknown>, 
     if (m[1] === 'CAPACITY_EXCEEDED') return t('err.field.CAPACITY_EXCEEDED.items', { ...paramValues(params), date: day });
     return typeof params.customerName === 'string' && params.customerName ? t('err.field.DUPLICATE_VISIT.items', { ...paramValues(params), date: day }) : t('err.field.DUPLICATE_VISIT.items.noName', { date: day });
   }
+  // Phase 11 §13.B5: too many steps of figures that are not stored — the longest period that fits, or (no `maxDays`) none fits
+  if (m && m[1] === 'CALCULATED_RANGE_TOO_LONG')
+    return typeof params?.maxDays === 'number' ? t('err.field.CALCULATED_RANGE_TOO_LONG', { maxDays: params.maxDays }) : t('err.field.CALCULATED_RANGE_TOO_LONG.none');
+  // P11-K82: a target figure on a dashboard card while the organization has no active target type
+  if (m && m[1] === 'NOT_ALLOWED' && params?.reason === 'NO_TARGET_TYPE') return t('err.field.NOT_ALLOWED.NO_TARGET_TYPE');
   if (m && head && last && hasMessage(`err.field.${m[1]}.${head}.${last}`)) return t(`err.field.${m[1]}.${head}.${last}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   if (m && head && hasMessage(`err.field.${m[1]}.${head}`)) return t(`err.field.${m[1]}.${head}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
   if (m && hasMessage(`err.field.${m[1]}`)) return t(`err.field.${m[1]}` as MessageKey, { detail: m[2] ?? '', ...paramValues(params) });
@@ -348,6 +353,7 @@ export function platformErrorView(e: unknown): PlatformErrorView {
     // Phase 11 §6 / §13.B7b: the download of an export job.
     case 'EXPORT_NOT_READY':
     case 'REPORT_TIMEOUT':
+    case 'REPORT_BUILDING':
     case 'EXPORT_EXPIRED':
     case 'EXPORT_SCOPE_CHANGED':
       return { code: e.code, title: title(e.code), message: t(key(`err.${e.code}`)) };
@@ -412,6 +418,8 @@ export function platformErrorView(e: unknown): PlatformErrorView {
       }
       if (typeof d.reason === 'string' && hasMessage(`err.FORBIDDEN.${d.reason}`)) return { code: e.code, title: title(e.code), message: t(key(`err.FORBIDDEN.${d.reason}`)) };
       if (typeof d.permission === 'string') return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN.permission', { name: permissionNamer(d.permission) }) };
+      // Phase 11 §13.B6c: the rows are nodes of this tree, and the person's data scope opens none of them
+      if (typeof d.tree === 'string') return { code: e.code, title: title(e.code), message: t(hasMessage(`err.FORBIDDEN.tree.${d.tree}`) ? key(`err.FORBIDDEN.tree.${d.tree}`) : 'err.FORBIDDEN.tree') };
       return { code: e.code, title: title(e.code), message: t('err.FORBIDDEN') };
     case 'CHANNEL_NOT_ALLOWED':
       if (typeof d.permission === 'string') return { code: e.code, title: t('rbac.denied.channel.title'), message: t('rbac.denied.channel.perm', { name: permissionNamer(d.permission) }) };

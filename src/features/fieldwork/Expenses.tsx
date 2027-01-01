@@ -45,6 +45,7 @@ import { confirm, toast } from '@/store/toast';
 import { expensesApi, filesApi, type PolicyInput } from './api';
 import { useFileViewer } from './FileViewer';
 import { POLICY_PERIODS, type ClaimDetail, type ClaimRow, type ExpenseExportRow, type ExpensePolicy } from './schemas';
+import { PlacesHidden } from './PlacesHidden';
 import { codeWord, errorFacts, StateLabel, useData, useFieldFormat, useP9, useMyUserId, usePolicyValue, useWorkflowStateOptions, historyTitle, useStateLabel } from './ui';
 
 /** §11.12: the workflow marks the claim actions that take item adjustments (no action code is known to the web). */
@@ -229,6 +230,7 @@ function ClaimDrawer({ id, readOnly, onClose, onChanged }: { id: string; readOnl
         <LoadingState />
       ) : (
         <div className="space-y-4" data-testid="p9-claim-detail">
+          {d.positionsHidden && <PlacesHidden />}
           <KeyValue
             items={[
               { label: t('p9.exp.period'), value: fmt.range(d.periodFrom, d.periodTo) },

@@ -10,7 +10,8 @@
  *
  * Like the figures mock it never makes up a number (DECISIONS_LOG P11-W85): the rows are the visible people (and days)
  * with their names, codes and places; every measured cell and total is empty with reason BUILDING; the tiles are the
- * report's KPIs with `value: null, reason: "BUILDING"`; there is no chart.
+ * report's KPIs with `value: null, reason: "BUILDING"`; there is no chart. The reports from RPT-08 on exist only while a
+ * test asks for the server's recorded answers (../recorded).
  */
 import { ApiError, type MockRequest, type MockServer } from '@/api';
 import { addDays, daysBetween } from '@/lib/time';
@@ -19,10 +20,12 @@ import { authzOf, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockMasterValues } from '@/features/studio/mock';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
 import { mockKpiViews } from '../mock';
+import { mockFiles } from '../exports/mockFiles';
 import { presetDays } from '../period';
 import { checkFigureFilters, mockReportFilterOptions } from '../filtersMock';
 import { PERIOD_PRESETS, type FilterKind, type KpiValue, type Period, type PeriodPreset } from '../types';
-import type { ReportSettingsRequest } from './schemas';
+import type { ReportRunRequest, ReportSettingsRequest } from './schemas';
+import { nearestRun, recordedAnswers, type RecordedReport } from '../recorded';
 
 type Caller = { tenantId: string; userId: string };
 type ColType = 'TEXT' | 'COUNT' | 'NUMBER' | 'MONEY' | 'PERCENT' | 'DISTANCE' | 'DURATION' | 'DATE' | 'DATETIME' | 'BOOLEAN' | 'LABEL' | 'LABELS' | 'PERSON';
@@ -354,6 +357,10 @@ function definition(c: Caller, code: string) {
     defaultPeriod: settingsOf(c.tenantId, code).defaultPeriod ?? r.defaultPeriod,
     maxDays: r.maxDays,
     fileMaxDays: r.fileMaxDays ?? r.maxDays,
+    subject: 'PERSON' as const,
+    detail: null,
+    // P11-C84: only with the right to make files
+    ...(v.perms.has('report.export.run') ? { exportNarrower: false } : {}),
     pickers: PICKERS,
     includeInactive: allScope(c, r),
     filters: r.filters.map((f) => ({
@@ -394,6 +401,9 @@ function run(c: Caller, code: string, body: unknown) {
   const ids = Object.fromEntries(['nodeId', 'territoryNodeId', 'teamId', 'userId'].filter((k) => typeof filters[k] === 'string').map((k) => [k, filters[k] as string]));
   const narrowed = checkFigureFilters({ tenantId: c.tenantId, userId: c.userId, today, surfaces: r.viewKeys.filter((k) => v.perms.has(k)) }, ids, false);
 
+  // the period first, then columns and filters, as the server checks them
+  const days = periodDays(filters.period, settingsOf(c.tenantId, code).defaultPeriod ?? r.defaultPeriod, today, weekStart);
+  if (daysBetween(days.from, days.to) + 1 > r.maxDays) throw invalid([{ path: 'filters.period', code: 'OUT_OF_RANGE', params: { maxDays: r.maxDays, fileMaxDays: r.fileMaxDays ?? r.maxDays } }]);
   const issues: { path: string; code: string; params?: Record<string, unknown> }[] = [];
   const byKey = new Map(r.columns.map((x) => [x.key, x]));
   const wanted = Array.isArray(b.columns) ? (b.columns as string[]) : defaultColumnsOf(c, r);
@@ -422,8 +432,6 @@ function run(c: Caller, code: string, body: unknown) {
   const includeInactive = filters.includeInactive === true;
   if (includeInactive && !allScope(c, r)) issues.push({ path: 'filters.includeInactive', code: 'NOT_ALLOWED' });
   if (issues.length) throw invalid(issues);
-  const days = periodDays(filters.period, settingsOf(c.tenantId, code).defaultPeriod ?? r.defaultPeriod, today, weekStart);
-  if (daysBetween(days.from, days.to) + 1 > r.maxDays) throw invalid([{ path: 'filters.period', code: 'OUT_OF_RANGE', params: { maxDays: r.maxDays, fileMaxDays: r.fileMaxDays ?? r.maxDays } }]);
   const columns = wanted.map((k) => byKey.get(k)!);
   const shown = columns.filter((x) => columnOpen(x, v));
   if (!columnOpen(sorted!, v)) throw new ApiError({ code: 'FORBIDDEN', message: 'You may not sort by this column', status: 403, details: { reason: 'FIELD_NOT_ALLOWED', field: sort.key } });
@@ -476,6 +484,7 @@ function run(c: Caller, code: string, body: unknown) {
   return {
     code: r.code,
     title: r.title,
+    subject: 'PERSON' as const,
     period: days,
     currency: mockOrgCoreTenant(c.tenantId).settings.currency ?? 'INR',
     columns: shown.map(column),
@@ -507,14 +516,43 @@ function settingsRow(c: Caller, r: MReport) {
   };
 }
 
+/** Whether a person may open a report (saved views of it follow). */
+export function reportOpenInMock(c: Caller, code: string): boolean {
+  const r = MOCK_REPORTS.find((x) => x.code === code);
+  return Boolean(r) && !settingsOf(c.tenantId, code).hidden && !refusal(r!, viewerOf(c));
+}
+
+/** §6 (exports mock): a report as a file — its rows, all pages, checked like a run. */
+function mockReportFile(c: Caller, code: string, body: Record<string, unknown>): { title: string; count: number; header: string[]; rows: unknown[][] } {
+  const first = run(c, code, { ...body, page: 1, pageSize: 100 });
+  const rows = [...first.rows];
+  for (let p = 2; rows.length < first.pagination.total; p++) rows.push(...run(c, code, { ...body, page: p, pageSize: 100 }).rows);
+  const text = (v: unknown) => (v && typeof v === 'object' && 'name' in v ? (v as { name: string }).name : v);
+  return { title: first.title, count: rows.length, header: first.columns.map((x) => x.label), rows: rows.map((r) => first.columns.map((x) => text((r.cells as Record<string, unknown>)[x.key]) ?? '')) };
+}
+
+/** A report this mock does not have itself, while a test asked for the server's recorded answers. */
+async function recorded(code: string): Promise<RecordedReport | undefined> {
+  if (MOCK_REPORTS.some((r) => r.code === code)) return undefined;
+  return (await recordedAnswers())?.reports.find((r) => r.definition.code === code);
+}
+
 export function installReportsMock(server: MockServer, auth: { tenantCaller(req: MockRequest): Caller }) {
+  mockFiles.report = mockReportFile;
   server
-    .on('GET', '/reports', (req) => {
+    .on('GET', '/reports', async (req) => {
       const c = auth.tenantCaller(req);
       const v = viewerOf(c);
-      return { reports: MOCK_REPORTS.filter((r) => !settingsOf(c.tenantId, r.code).hidden && !refusal(r, v)).map(head), views: [] };
+      const more = ((await recordedAnswers())?.reports ?? []).filter((r) => !MOCK_REPORTS.some((x) => x.code === r.definition.code));
+      return {
+        reports: [
+          ...MOCK_REPORTS.filter((r) => !settingsOf(c.tenantId, r.code).hidden && !refusal(r, v)).map(head),
+          ...more.map(({ definition: d }) => ({ code: d.code, title: d.title, description: d.description, group: d.group })),
+        ],
+        views: [],
+      };
     })
-    .on('GET', '/reports/:code', (req) => definition(auth.tenantCaller(req), req.params.code!))
+    .on('GET', '/reports/:code', async (req) => (await recorded(req.params.code!))?.definition ?? definition(auth.tenantCaller(req), req.params.code!))
     .on('POST', '/reports/:code/run', async (req) => {
       const c = auth.tenantCaller(req);
       const busy = running.get(c.userId) ?? 0;
@@ -527,6 +565,8 @@ export function installReportsMock(server: MockServer, auth: { tenantCaller(req:
         });
       running.set(c.userId, busy + 1);
       try {
+        const real = await recorded(req.params.code!);
+        if (real) return nearestRun(real, (req.body ?? {}) as Partial<ReportRunRequest>).answer;
         return run(c, req.params.code!, req.body);
       } finally {
         running.set(c.userId, (running.get(c.userId) ?? 1) - 1);
@@ -564,8 +604,10 @@ export function installReportsMock(server: MockServer, auth: { tenantCaller(req:
 }
 
 /** `/insights/filter-options?for=REPORT&key=<code>`: the pickers of an open report (the figures mock routes it here). */
-export function reportFilterOptions(c: Caller, q: URLSearchParams) {
+export async function reportFilterOptions(c: Caller, q: URLSearchParams) {
   const code = q.get('key') ?? '';
+  const real = await recorded(code);
+  if (real) return mockReportFilterOptions({ tenantId: c.tenantId, userId: c.userId, today: mockKpiViews(c.tenantId).today, surfaces: ['visit.record.view'] }, q, real.definition.pickers as FilterKind[]);
   const { r, v } = opened(c, code);
   const { today } = mockKpiViews(c.tenantId);
   return mockReportFilterOptions({ tenantId: c.tenantId, userId: c.userId, today, surfaces: r.viewKeys.filter((k) => v.perms.has(k)) }, q, PICKERS);

@@ -57,8 +57,16 @@ export const overlapsPeriod = (a: { effectiveFrom: string; effectiveTo: string |
 export default function TargetsPage() {
   const p = useP8();
   const [params, setParams] = useSearchParams();
-  const kind: TargetKind = params.get('kind') === 'WEEK' ? 'WEEK' : 'MONTH';
-  const periods = usePeriods(kind, p.targetView);
+  const askedKind: TargetKind = params.get('kind') === 'WEEK' ? 'WEEK' : 'MONTH';
+  const asked = usePeriods(askedKind, p.targetView);
+  // a notice names its period only: one that is not a month is looked for among the weeks
+  const missing = !params.get('kind') && params.get('period') && asked.data && !asked.data.some((x) => x.id === params.get('period'));
+  const weeks = usePeriods('WEEK', Boolean(p.targetView && missing));
+  // until the weeks are known it is not known whether there is such a period
+  const weeksAsked = Boolean(missing) && !weeks.data;
+  const isWeek = Boolean(missing && weeks.data?.some((x) => x.id === params.get('period')));
+  const kind: TargetKind = isWeek ? 'WEEK' : askedKind;
+  const periods = isWeek ? weeks : asked;
   const types = useMaster('target_type');
   const setP = (k: string, v: string, extra: Record<string, string> = {}) => {
     const n = new URLSearchParams(params);
@@ -79,7 +87,9 @@ export default function TargetsPage() {
       <PageHeader icon={Target} title={t('p8.targets.title')} description={t('p8.targets.subtitle')} />
       {periods.error && !periods.data ? (
         <ErrorState error={periods.error} onRetry={periods.reload} />
-      ) : !periods.data ? (
+      ) : weeksAsked && weeks.error ? (
+        <ErrorState error={weeks.error} onRetry={weeks.reload} />
+      ) : !periods.data || weeksAsked ? (
         <LoadingState />
       ) : (
         <>
@@ -135,7 +145,13 @@ export default function TargetsPage() {
               onAlloc={(id) => setP('alloc', id ?? '')}
             />
           )}
-          {tab === 'achievement' && period && <Achievement periodId={period.id} />}
+          {tab === 'achievement' && period && <Achievement
+              key={`${params.get('user') ?? ''}|${params.get('node') ?? ''}`}
+              periodId={period.id}
+              userId={params.get('user')}
+              nodeId={params.get('node')}
+              onNode={(id) => setP('node', id ?? '', { user: '' })}
+            />}
         </>
       )}
     </>
@@ -150,8 +166,15 @@ export function MyTargetsPage() {
   const p = useP8();
   const fmt = usePlanFormat();
   const me = useMyId();
-  const [kind, setKind] = useState<TargetKind>('MONTH');
-  const res = useAsync(p.targetView && me ? () => targetsApi.achievement({ periodKind: kind, date: orgDayOf(), userId: me }) : null, [kind, me, p.targetView]);
+  const [params, setParams] = useSearchParams();
+  // a shortfall notice opens the period it is about; choosing month or week goes back to today's
+  const periodId = params.get('period');
+  const [chosen, setKind] = useState<TargetKind>('MONTH');
+  const res = useAsync(
+    p.targetView && me ? () => targetsApi.achievement(periodId ? { periodId, userId: me } : { periodKind: chosen, date: orgDayOf(), userId: me }) : null,
+    [chosen, periodId, me, p.targetView],
+  );
+  const kind: TargetKind = periodId && res.data ? (res.data.periodKind === 'WEEK' ? 'WEEK' : 'MONTH') : chosen;
   if (!p.targetView) return <DeniedState error={{ code: 'FORBIDDEN', details: { permission: 'target.record.view' } }} />;
   const cols: Column<TargetAchievement>[] = [
     { key: 'type', header: t('p8.targets.type'), cell: (r) => <span className="font-medium text-ink-1">{labelOf(r.type.labels, r.typeCode)}</span> },
@@ -170,7 +193,10 @@ export function MyTargetsPage() {
           className="w-32"
           aria-label={t('p8.targets.periodKind')}
           value={kind}
-          onChange={(v) => setKind(v === 'WEEK' ? 'WEEK' : 'MONTH')}
+          onChange={(v) => {
+            setKind(v === 'WEEK' ? 'WEEK' : 'MONTH');
+            if (periodId) setParams({}, { replace: true });
+          }}
           options={TARGET_KINDS.map((k) => ({ value: k, label: t(`p8.kind.${k}` as MessageKey) }))}
           data-testid="p8-my-targets-kind"
         />
@@ -188,13 +214,16 @@ export function MyTargetsPage() {
           <p className="mb-2 text-[13px] text-ink-3" data-testid="p8-my-targets-period">
             {fmt.period(res.data.periodKind, res.data.periodStart, res.data.periodEnd)} · {t('p8.targets.asOf', { time: fmt.dateTime(res.data.asOf) })}
           </p>
-          {res.data.items.length === 0 ? (
-            <EmptyState icon={Target} title={t('p8.targets.noAchievement')} />
-          ) : (
-            <Card padded={false} data-testid="p8-my-targets">
-              <DataTable rows={res.data.items} columns={cols} rowKey={(r) => r.typeCode} sortMode="none" pageSize={50} />
-            </Card>
-          )}
+          {/* The user guide points here, also when there is no target yet. */}
+          <div data-testid="p8-my-targets">
+            {res.data.items.length === 0 ? (
+              <EmptyState icon={Target} title={t('p8.targets.noAchievement')} />
+            ) : (
+              <Card padded={false}>
+                <DataTable rows={res.data.items} columns={cols} rowKey={(r) => r.typeCode} sortMode="none" pageSize={50} />
+              </Card>
+            )}
+          </div>
         </>
       )}
     </>
@@ -703,10 +732,11 @@ function HistoryDrawer({ target, onClose }: { target: TargetDetail; onClose: () 
   );
 }
 
-function Achievement({ periodId }: { periodId: string }) {
+/** The achievement of the caller's part, of a chosen unit, or of one person (from a shortfall notice). All are in the address. */
+function Achievement({ periodId, userId, nodeId, onNode }: { periodId: string; userId: string | null; nodeId: string | null; onNode: (id: string | null) => void }) {
   const fmt = usePlanFormat();
-  const [node, setNode] = useState<{ id: string | null; name: string | null }>({ id: null, name: null });
-  const res = useAsync(() => targetsApi.achievement({ periodId, nodeId: node.id ?? undefined }), [periodId, node.id]);
+  const res = useAsync(() => targetsApi.achievement({ periodId, ...(userId ? { userId } : nodeId ? { nodeId } : {}) }), [periodId, userId, nodeId]);
+  const nodeName = nodeId && !userId ? (res.data?.subjectName ?? null) : null;
   const cols: Column<TargetAchievement>[] = [
     { key: 'type', header: t('p8.targets.type'), cell: (r) => <span className="font-medium text-ink-1">{labelOf(r.type.labels, r.typeCode)}</span> },
     { key: 'target', header: t('p8.kpi.target'), align: 'right', cell: (r) => fmt.figure(r, 'target', r.type.unit) },
@@ -721,9 +751,9 @@ function Achievement({ periodId }: { periodId: string }) {
         <TerritorySelect
           label={t('p8.targets.node')}
           treeKey={REPORTING_TREE}
-          value={node.id}
-          name={node.name}
-          onChange={(id, name) => setNode({ id, name })}
+          value={userId ? null : nodeId}
+          name={nodeName}
+          onChange={(id) => onNode(id)}
           noneLabel={t('p8.allLevels')}
           testId="p8-achievement-node"
         />

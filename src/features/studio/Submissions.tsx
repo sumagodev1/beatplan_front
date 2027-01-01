@@ -19,6 +19,7 @@ import { formsApi } from './api';
 import { labelOf, useStudioPerms } from './hooks';
 import { loadOptions } from './publish';
 import { serverFieldErrors } from './RecordsWorkspace';
+import { PlacesHidden } from '@/features/fieldwork/PlacesHidden';
 import { FormAnswers } from './FormAnswers';
 import { UploadGuardMessage, useUploadGuard } from '@/features/forms/FileFields';
 import { Gate } from './ui';
@@ -168,6 +169,7 @@ function SubmissionDrawer({ submission: s, onClose }: { submission: FormSubmissi
   return (
     <Drawer open onClose={onClose} width="lg" title={t('sub.detail', { when: fmtDateTime(s.createdAt) })} description={[s.submittedByName, s.customerName].filter(Boolean).join(' · ') || undefined}>
       <div className="space-y-3" data-testid="sub-detail">
+        {s.positionsHidden && <PlacesHidden />}
         {schema.loading && !schema.data ? <LoadingState /> : <FormAnswers schema={schema.data ?? null} values={s.data} testId="sub-value" />}
         <p className="text-xs text-ink-3">{t('sub.meta', { v: s.formVersion })}</p>
       </div>

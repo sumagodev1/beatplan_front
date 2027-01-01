@@ -646,10 +646,11 @@ function nextDays(from: string, days: readonly Weekday[], count: number): string
   return out;
 }
 
-let customerExportHook: ((tenantId: string, userId: string, q: URLSearchParams) => { count: number; csv: () => string }) | null = null;
+type CustomerExport = { count: number; csv: () => string; rows: () => (MCustomer & { territoryName: string | null })[] };
+let customerExportHook: ((tenantId: string, userId: string, q: URLSearchParams) => CustomerExport) | null = null;
 /** Phase 11 (W4): the customers a person may export with these list filters (the direct export's rows and file). */
-export function mockCustomerExport(tenantId: string, userId: string, q: URLSearchParams): { count: number; csv: () => string } {
-  return customerExportHook ? customerExportHook(tenantId, userId, q) : { count: 0, csv: () => '' };
+export function mockCustomerExport(tenantId: string, userId: string, q: URLSearchParams): CustomerExport {
+  return customerExportHook ? customerExportHook(tenantId, userId, q) : { count: 0, csv: () => '', rows: () => [] };
 }
 
 /** Phase 8: the organization's org-core state (seeded on first use) — plans read customers, beats and calendars. */
@@ -2892,6 +2893,7 @@ export function installOrgCoreMock(server: MockServer, auth: OrgCoreMockAuth, op
     const nodes = nodeIndex(tenantId);
     return {
       count: rows.length,
+      rows: () => rows.map((x) => ({ ...x, territoryName: x.territoryNodeId ? (nodes.get(x.territoryNodeId)?.name ?? null) : null })),
       csv: () =>
         toCsv(
           EXPORT_COLS,

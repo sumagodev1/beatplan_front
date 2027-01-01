@@ -52,7 +52,8 @@ describe('team dashboard', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Team dashboard not available')).toBeInTheDocument();
-    expect(screen.queryByTestId('mgr-kpi-visits')).toBeNull();
+    expect(screen.queryByTestId('board')).toBeNull();
+    expect(screen.queryByTestId('board-choice')).toBeNull();
   });
 });
 

@@ -24,6 +24,8 @@ import { visitsApi } from './api';
 import { FormAnswers } from '@/features/studio/FormAnswers';
 import { useFileViewer } from './FileViewer';
 import { VISIT_SOURCES, type VisitDetail, type VisitRow } from './schemas';
+import { PlacesHidden } from './PlacesHidden';
+import { distanceText } from './visitsText';
 import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths, useStateLabel, VISIT_FLAGS } from './ui';
 
 const FLAG_FILTERS = VISIT_FLAGS;
@@ -296,6 +298,12 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
           <span className="flex flex-wrap items-center gap-1.5">
             <StateLabel code={v.status} labels={v.statusLabels} category={v.statusCategory} testId="p9-visit-state" />
             <Badge tone={v.source === 'UNPLANNED' ? 'violet' : 'neutral'}>{codeWord('visitSource', v.source)}</Badge>
+            {/* P11-K75: as in the list — it stays on this day's list, but isn't counted for this day */}
+            {v.moved && (
+              <span data-testid="p11-visit-moved">
+                <Badge tone="neutral">{t('p11.vis.moved')}</Badge>
+              </span>
+            )}
           </span>
         }
       />
@@ -313,7 +321,7 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
                     v.radiusResult === 'NO_FIX' ? (
                       <span data-testid="p10-visit-nofix-detail">{noFixText(v.noFixReason)}</span>
                     ) : v.radiusResult ? (
-                      `${codeWord('radius', v.radiusResult)}${v.checkInDistanceM !== null ? ` · ${fmt.meters(v.checkInDistanceM)}` : ''}`
+                      `${codeWord('radius', v.radiusResult)}${v.checkInDistanceM !== null ? ` · ${distanceText(v, fmt.meters)}` : ''}`
                     ) : (
                       '—'
                     ),
@@ -326,6 +334,7 @@ function VisitDetailBody({ v }: { v: VisitDetail }) {
               ]}
             />
           </Card>
+          {v.positionsHidden && <PlacesHidden />}
           {(map.markers.length > 0 || checkIn) && (
             <div>
               <SimulatedMap

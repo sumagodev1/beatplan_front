@@ -311,4 +311,71 @@ describe('auth realm', () => {
     expect(realm.getState()).toMatchObject({ status: 'anonymous', signedOutReason: 'SESSION_REVOKED' });
     expect(storage.map.has('beatplan.auth.tenant.refreshToken')).toBe(false);
   });
+
+  describe('/auth/me is still being read when the person signs out (review d95e8e4, E)', () => {
+    /** The first answer of /auth/me waits until `release`; the ones after it come at once. */
+    function held() {
+      const gates: (() => void)[] = [];
+      let n = 0;
+      const server = createMockServer();
+      server
+        .on('POST', '/auth/logout', () => ({ loggedOut: true }))
+        .on('POST', '/auth/refresh', () => ({ accessToken: 'again', refreshToken: 'rtAgain', expiresIn: 900 }))
+        .on('GET', '/auth/me', async (req) => {
+          const who = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
+          if (n++ === 0) await new Promise<void>((r) => gates.push(r));
+          return { id: who, channels: ['WEB'] };
+        });
+      const signedIn: string[] = [];
+      const storage = memStorage();
+      const realm = createAuthRealm<Me>({
+        kind: 'tenant',
+        baseUrl: 'http://mock.test',
+        storage,
+        paths: { refresh: '/auth/refresh', logout: '/auth/logout', me: '/auth/me' },
+        meSchema,
+        fetch: server.fetch,
+        maxRetries: 0,
+        onSignedIn: (u) => signedIn.push(u.id),
+      });
+      const tokens = (who: string) => ({ accessToken: who, refreshToken: `rt-${who}`, expiresIn: 900 });
+      const waiting = () => vi.waitFor(() => expect(gates).toHaveLength(1));
+      return { realm, storage, signedIn, tokens, waiting, release: () => gates[0]() };
+    }
+
+    it('the late answer does not sign in again', async () => {
+      const h = held();
+      const first = h.realm.establish(h.tokens('ann')).catch((e: unknown) => e);
+      await h.waiting();
+      await h.realm.logout();
+      h.release();
+      expect(await first).toMatchObject({ code: 'UNAUTHENTICATED' });
+      expect(h.realm.getState()).toMatchObject({ status: 'anonymous', user: null, signedOutReason: 'signedOut' });
+      expect(h.signedIn).toEqual([]);
+    });
+
+    it('nor does it end or replace the session of the next person', async () => {
+      const h = held();
+      const first = h.realm.establish(h.tokens('ann')).catch((e: unknown) => e);
+      await h.waiting();
+      await h.realm.logout();
+      await h.realm.establish(h.tokens('bob'));
+      h.release();
+      expect(await first).toMatchObject({ code: 'UNAUTHENTICATED' });
+      expect(h.realm.getState()).toMatchObject({ status: 'authenticated', user: { id: 'bob' } });
+      expect(h.storage.getItem(h.realm.storageKey)).toBe('rt-bob');
+    });
+
+    it('the same for a page that was opened again (hydrate)', async () => {
+      const h = held();
+      h.storage.setItem(h.realm.storageKey, 'rt-ann');
+      const opening = h.realm.hydrate();
+      await h.waiting();
+      h.realm.signOut('signedOut');
+      await h.realm.establish(h.tokens('bob'));
+      h.release();
+      await opening;
+      expect(h.realm.getState()).toMatchObject({ status: 'authenticated', user: { id: 'bob' } });
+    });
+  });
 });

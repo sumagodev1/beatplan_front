@@ -65,6 +65,15 @@ beforeEach(() => {
 });
 
 describe('the button belongs to the week chosen now', () => {
+  it('says before closing where the open work goes: a day that is past or off, and work that stays (server: carryForwardBulk)', async () => {
+    await show();
+    fireEvent.click(screen.getByTestId('p8-close-week'));
+    const line = (await screen.findByText(/Open missed \(1\) and pending \(1\) work/)).textContent!;
+    expect(line).toContain('same weekday of the week after');
+    expect(line).toContain('If that day is past or a day off, it moves to the next working day, today at the earliest.');
+    expect(line).toMatch(/Work of inactive people or customers stays open\.$/);
+  });
+
   it('another week is chosen and loads: no figures and no button of the week before, then its own', async () => {
     await show();
     let come: () => void = () => undefined;

@@ -246,7 +246,9 @@ function Lookup({ dataset, field, multiple, value, onChange, name, api }: { data
             </legend>
             {(list.data ?? []).map((v) =>
               multiple ? (
-                <Checkbox key={v.value} checked={chosen.includes(v.value)} onChange={() => toggle(v.value)} label={v.label} />
+                <div key={v.value}>
+                  <Checkbox checked={chosen.includes(v.value)} onChange={() => toggle(v.value)} label={v.label} />
+                </div>
               ) : (
                 <button key={v.value} type="button" aria-pressed={chosen.includes(v.value)} onClick={() => toggle(v.value)} className="block w-full rounded-md px-2 py-1 text-left text-[13px] hover:bg-mint aria-pressed:font-semibold">
                   {v.label}

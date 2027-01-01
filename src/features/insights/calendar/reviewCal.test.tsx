@@ -122,6 +122,21 @@ const people = (names: string[], page = 1, total = names.length): CalendarDayAns
   pagination: { page, pageSize: 25, total },
 });
 describe('calendar', () => {
+  it('says that leave is counted up to today and where approved leave on later days is (design review)', async () => {
+    calls.calendar.mockResolvedValue(calendarOf({}, true));
+    show(<CalendarPage scope="MINE" />, '/me/calendar?view=week&date=2027-01-06&day=2027-01-08');
+    const said = 'Leave is counted up to today. Approved leave on later days is on the page “Leave”.';
+    expect(within(await screen.findByTestId('cal-notes')).getByText(said)).toBeTruthy();
+    expect(within(await screen.findByTestId('cal-day-leave')).getByText(said)).toBeTruthy();
+  });
+
+  it('says nothing about later leave while only past days are shown', async () => {
+    const a = calendarOf({}, true);
+    calls.calendar.mockResolvedValue({ ...a, days: a.days.filter((d) => d.date <= a.today) });
+    show(<CalendarPage scope="MINE" />, '/me/calendar?view=week&date=2027-01-06');
+    expect((await screen.findByTestId('cal-notes')).textContent).not.toContain('Leave is counted');
+  });
+
   it.each([
     ['control: page 1', ''],
     ['page 2 of the day before', '&p_completed_visits=2'],

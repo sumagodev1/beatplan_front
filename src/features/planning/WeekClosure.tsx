@@ -3,7 +3,7 @@
  * pending / carried forward / unplanned, sales, collection, coverage, productivity, adherence, target, achievement and
  * gap — per child node (drill down) and per person (server-paged) with totals. An open week shows a live preview with
  * the same definitions; closing a finished week flags still-planned visits as pending, freezes the summary, carries
- * the open work to the same weekday next week and completes the running plans. Closed weeks are listed with what the
+ * the open work on (same weekday of the week after, else the next working day) and completes the running plans. Closed weeks are listed with what the
  * closure did (by a person or by the nightly job).
  */
 import { useState, type ReactNode } from 'react';

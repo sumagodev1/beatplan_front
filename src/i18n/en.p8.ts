@@ -783,14 +783,14 @@ export const enP8 = {
 
   // week closure
   'p8.close.title': 'Week closure',
-  'p8.close.subtitle': 'The week’s results per node and person; closing freezes them and carries open work into next week.',
+  'p8.close.subtitle': 'The week’s results per node and person; closing freezes them and carries open work forward.',
   'p8.close.closeHint': 'Closes the week {range}. This cannot be undone:',
   'p8.close.step.flag': 'Still-planned {visits} of the week become pending.',
   'p8.close.step.freeze': 'Each person’s figures are frozen; later changes do not alter them.',
-  'p8.close.step.carry': 'Open missed ({missed}) and pending ({pending}) work moves to the same weekday next week, with its history.',
+  'p8.close.step.carry': 'Open missed ({missed}) and pending ({pending}) work moves to the same weekday of the week after, with its history. If that day is past or a day off, it moves to the next working day, today at the earliest. Work of inactive people or {customers} stays open.',
   'p8.close.step.plans': 'Running plans of the week are completed.',
   'p8.close.closedDone': 'Week closed: {flagged} flagged pending, {carried} carried forward, {plansText}.',
-  'p8.close.ready': 'Ready to close: {missed} missed and {pending} pending {visits} will be carried into next week.',
+  'p8.close.ready': 'Ready to close: {missed} missed and {pending} pending {visits} will be carried forward.',
   'p8.close.livePreview': 'Live figures of an open week (same definitions as the frozen summary).',
   'p8.close.byJob': 'the nightly job',
   'p8.close.didWhat': '{flagged} flagged pending, {carried} carried forward, {plansText}.',
@@ -874,5 +874,5 @@ export const enP8 = {
   'p8.targets.periodKind': 'Period',
   'p8.targets.readOnlyRows': 'You can see this target but not change its shares.',
   'p8.close.timings': 'Steps took {list}',
-  'p8.close.carryNote': 'Carried forward counts pending work moved to the next week; it can differ from Pending flagged when some work was already carried before.',
+  'p8.close.carryNote': 'Carried forward counts open work that was moved on; it can differ from Pending flagged when some work was already carried before.',
 } as const;

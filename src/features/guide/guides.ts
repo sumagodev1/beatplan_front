@@ -28,6 +28,9 @@ import {
   Route,
   Send,
   Settings2,
+  KeyRound,
+  Sigma,
+  Users,
   ShieldCheck,
   Smartphone,
   Store,
@@ -301,6 +304,19 @@ const ORG_GUIDES: readonly Guide[] = [
       { key: 'save', screen: 'settings/dashboards', targets: [id('dash-save')], labels: { save: 'st.save' } },
     ],
   },
+  {
+    id: 'kpis',
+    icon: Sigma,
+    perm: ['kpi.definition.manage'],
+    steps: [
+      { key: 'list', screen: 'settings/kpis', to: '/org/settings/kpis', targets: [id('kpi-settings')], labels: { edit: 'insights.kpi.edit' } },
+      { key: 'open', screen: 'settings/kpis', targets: [id('kpi-add')], press: true, labels: { add: 'insights.kpi.add' } },
+      { key: 'rule', screen: 'settings/kpis', targets: [id('kpi-editor')] },
+      { key: 'limits', screen: 'settings/kpis', targets: [id('kpi-judge')] },
+      { key: 'when', screen: 'settings/kpis', targets: [id('kpi-when')] },
+      { key: 'save', screen: 'settings/kpis', targets: [id('kpi-save')], labels: { save: 'insights.kpi.save' } },
+    ],
+  },
 ];
 
 /** Stands for the platform roles that may change things (`canWritePlatform`); the others get no guides. */
@@ -357,6 +373,16 @@ const SA_GUIDES: readonly Guide[] = [
       { key: 'start', screen: 'banners', targets: [id('reason-confirm')], labels: { start: 'sa.mnt.enable' } },
     ],
   },
+  {
+    id: 'mapKeys',
+    icon: KeyRound,
+    perm: PLATFORM_WRITE,
+    steps: [
+      { key: 'form', screen: 'settings', to: '/sa/settings', targets: [id('map-settings')], labels: { web: 'sa.map.webKey', roads: 'sa.map.roadsKey' } },
+      { key: 'limit', screen: 'settings', targets: ['#map-limit', '#map-region'], labels: { limit: 'sa.map.limit' } },
+      { key: 'save', screen: 'settings', targets: [id('save-map-settings')], labels: { save: 'p.save' } },
+    ],
+  },
 ];
 
 const MANAGER_GUIDES: readonly Guide[] = [
@@ -411,6 +437,16 @@ const MANAGER_GUIDES: readonly Guide[] = [
   visitGuide('/mgr'),
   achievementGuide('/mgr'),
   weekCloseGuide('/mgr'),
+  {
+    id: 'performance',
+    icon: Users,
+    perm: ['dashboard.team.view', 'report.standard.view'],
+    steps: [
+      { key: 'period', screen: 'performance', to: '/mgr/performance', targets: [id('period-picker')] },
+      { key: 'filters', screen: 'performance', targets: [id('perf-filters')] },
+      { key: 'read', screen: 'performance', targets: [id('perf-people')] },
+    ],
+  },
   reportGuide('/mgr'),
 ];
 

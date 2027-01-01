@@ -69,7 +69,9 @@ export function GuideRunner({ portal, guide, onEnd }: { portal: GuidePortal; gui
   const screen = screenOf(portal, pathname);
   // A closing step without a part of its own still belongs to a screen that may not have opened.
   const missing = notFound || (!step.targets.length && screen !== step.screen);
-  const saved = movesOn(step, next, screen);
+  const [seen, setSeen] = useState<string | null>(null);
+  if (screen === step.screen && seen !== step.key) setSeen(step.key);
+  const saved = movesOn(step, next, screen, seen === step.key);
   useEffect(() => {
     if (saved) go(index + 1);
   }, [saved, go, index]);

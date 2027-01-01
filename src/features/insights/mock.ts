@@ -370,6 +370,17 @@ export function installInsightsMock(server: MockServer, auth: InsightsMockAuth, 
   installReportsMock(server, auth);
   installDashboardsMock(server, auth, options);
   server
+    .on('GET', '/kpis', (req) => {
+      const c = auth.tenantCaller(req);
+      const all = kpisOf(c.tenantId);
+      const today = todayOf(c.tenantId);
+      const items = all
+        .filter((k) => k.active)
+        .map((k) => ({ k, v: versionOn(k.versions, today) }))
+        .filter(({ v }) => v?.formula)
+        .map(({ k, v }) => ({ code: k.code, labels: k.labels, label: k.labels.en ?? k.code, unit: k.unit, direction: v!.direction, thresholds: v!.thresholds, version: v!.version, frozenAtClosure: false, period: false }));
+      return { items, omitted: [] };
+    })
     .on('GET', '/admin/kpi-definitions', (req) => {
       const c = need(req, READ);
       const all = kpisOf(c.tenantId);

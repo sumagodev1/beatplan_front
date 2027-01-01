@@ -7,6 +7,7 @@ import { t } from '@/i18n';
 import { useState, type ReactNode } from 'react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { BarChart3, Table2 } from 'lucide-react';
+import { orgNumberLocale } from '@/auth/orgNumberLocale';
 import { cn } from '@/lib/utils';
 
 export const SERIES = ['#127a72', '#f47230', '#257de0', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
@@ -23,7 +24,7 @@ export interface SeriesDef {
 }
 
 type Fmt = (v: number) => string;
-const id: Fmt = (v) => (Number.isFinite(v) ? v.toLocaleString('en-IN') : String(v));
+const id: Fmt = (v) => (Number.isFinite(v) ? v.toLocaleString(orgNumberLocale()) : String(v));
 
 function colorOf(s: SeriesDef, i: number) {
   return s.color ?? SERIES[i % SERIES.length];
@@ -279,7 +280,7 @@ export function ChartCard({
                 <tr key={i} className="border-b border-line last:border-0">
                   {r.map((v, j) => (
                     <td key={j} className={cn('px-2 py-1.5', typeof v === 'number' && 'tabular text-right')}>
-                      {typeof v === 'number' ? v.toLocaleString('en-IN') : v}
+                      {typeof v === 'number' ? v.toLocaleString(orgNumberLocale()) : v}
                     </td>
                   ))}
                 </tr>

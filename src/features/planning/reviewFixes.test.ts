@@ -5,9 +5,10 @@
  * transactional edit body, replanning groups and loads, target splits and the daily publish readiness.
  */
 import { describe, expect, it } from 'vitest';
-import { ACHIEVEMENT_BANDS, ACHIEVEMENT_THRESHOLDS, achievementTone, bandsOf, CLOSED_LOCK_REASONS, countsAsLoad, isFinishedCategory } from './policy';
+import { achievementRule, achievementTone, CLOSED_LOCK_REASONS, countsAsLoad, isFinishedCategory } from './policy';
 import { actionNeeds, allowedExceptionActions, commonExceptionActions, escalateAfterOf, exceptionActionOption, impactPolicyOf, targetAnchorOf } from './adapters';
-import { currentPeriod, latinDigits, moneyFormatter, numberLocaleOf, periodText, periodWindow } from './ui';
+import { latinDigits, numberLocaleOf } from '@/lib/numberLocale';
+import { currentPeriod, moneyFormatter, periodText, periodWindow } from './ui';
 import { checkDraft, editBodyOf, openingDay, rejectionOf, type Draft } from './PlanBuilder';
 import { equalSplit, overlapsPeriod } from './Targets';
 import { dayAfter, groupLines, loadAfter } from './Replanning';
@@ -58,15 +59,22 @@ const impact = (over: Partial<PlanImpact> = {}): PlanImpact =>
   }) as PlanImpact;
 
 describe('policy (code review H1 / M9)', () => {
-  it('achievement bands are the shared 100 / 75 (same values as mobile ACHIEVEMENT_THRESHOLDS), overridable by metadata', () => {
-    expect(ACHIEVEMENT_BANDS).toEqual({ good: 100, warn: 75 });
-    expect(ACHIEVEMENT_THRESHOLDS).toEqual({ success: 100, warning: 75 });
-    expect(achievementTone(100)).toBe('green');
-    expect(achievementTone(75)).toBe('amber');
-    expect(achievementTone(74.9)).toBe('red');
-    expect(bandsOf({ achievementBands: { good: 90, warn: 50 } })).toEqual({ good: 90, warn: 50 });
-    expect(bandsOf({ achievementBands: { good: 40, warn: 50 } })).toEqual(ACHIEVEMENT_BANDS);
-    expect(bandsOf(null)).toEqual(ACHIEVEMENT_BANDS);
+  const tones = (pcts: number[], rule?: Parameters<typeof achievementTone>[1]) => pcts.map((p) => achievementTone(p, rule));
+  it('colours of an achievement: the limits of the KPI as the organization set them; 100 / 75 only while they are not known', () => {
+    expect(tones([100, 99.99, 75, 74.9])).toEqual(['green', 'amber', 'amber', 'red']);
+    const kpis = [{ code: 'target_achievement_pct', direction: 'UP' as const, thresholds: { good: 90, warn: 50 } }];
+    expect(tones([90, 89, 50, 49], achievementRule(kpis, 'sales_value'))).toEqual(['green', 'amber', 'amber', 'red']);
+    expect(achievementRule(undefined, 'sales_value')).toEqual(achievementRule([], null));
+  });
+  it('no colour where the organization switched the colours off', () => {
+    expect(tones([100, 10], achievementRule([{ code: 'target_achievement_pct', direction: 'UP', thresholds: null }], null))).toEqual(['neutral', 'neutral']);
+  });
+  it('a target whose KPI is better when lower: as far above 100 as the limits are below', () => {
+    const kpis = [
+      { code: 'target_achievement_pct', direction: 'UP' as const, thresholds: { good: 100, warn: 75 } },
+      { code: 'missed_visits', direction: 'DOWN' as const, thresholds: null },
+    ];
+    expect(tones([40, 100, 100.01, 125, 126], achievementRule(kpis, 'missed_visits'))).toEqual(['green', 'green', 'amber', 'amber', 'red']);
   });
   it('only new and live item states are load; DONE / CANCELLED categories are finished', () => {
     expect(countsAsLoad(null)).toBe(true);

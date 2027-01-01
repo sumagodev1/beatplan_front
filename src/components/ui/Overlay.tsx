@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { t } from '@/i18n';
 import { findIncompleteDate } from './incompleteDate';
 import { OverlayCloseContext } from './overlayClose';
+import { placeBeside, type Placed } from './place';
 
 function useLockScroll(active: boolean) {
   useEffect(() => {
@@ -317,21 +318,48 @@ export function Menu({ trigger, items, align = 'end', width = 220, header }: { t
   );
 }
 
-/** Lightweight anchored popover (click to toggle). */
+/**
+ * Lightweight anchored popover (click to toggle): inside the window wherever its button is (./place). The keyboard goes
+ * into it when it opens, and back to the button when it closes (Escape, or Tab past its end).
+ */
 export function Popover({ trigger, children, align = 'end', width = 320, open: controlled, onOpenChange }: { trigger: (props: { onClick: () => void; 'aria-expanded': boolean }) => ReactNode; children: ReactNode | ((close: () => void) => ReactNode); align?: 'start' | 'end'; width?: number; open?: boolean; onOpenChange?: (o: boolean) => void }) {
   const [inner, setInner] = useState(false);
   const open = controlled ?? inner;
   const setOpen = (o: boolean) => (onOpenChange ? onOpenChange(o) : setInner(o));
   const anchor = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<Placed | null>(null);
+  // Measured before the first paint, and again when its content grows, the page scrolls or the window changes.
   useLayoutEffect(() => {
-    if (!open || !anchor.current) return;
-    const r = anchor.current.getBoundingClientRect();
-    const w = Math.min(width, window.innerWidth - 16);
-    const left = align === 'end' ? Math.max(8, r.right - w) : Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
-    setPos({ top: r.bottom + 6, left });
+    const [node, button] = [panel.current, anchor.current];
+    if (!open || !node || !button) return;
+    const place = (e?: Event) => {
+      if (e && e.target instanceof Node && node.contains(e.target)) return;
+      const next = placeBeside(button.getBoundingClientRect(), { width, height: node.scrollHeight + 2 }, align, { width: window.innerWidth, height: window.innerHeight });
+      setPos((now) => (JSON.stringify(now) === JSON.stringify(next) ? now : next));
+    };
+    place();
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => place());
+    for (const el of [node, ...node.children]) watch?.observe(el);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      watch?.disconnect();
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
   }, [open, align, width]);
+  const placed = open && pos !== null;
+  useEffect(() => {
+    const [node, button] = [panel.current, anchor.current];
+    if (!placed || !node) return;
+    // a field with autoFocus keeps it
+    if (!node.contains(document.activeElement)) (focusables(node)[0] ?? node).focus({ preventScroll: true });
+    return () => {
+      // the focus went with the list; a click elsewhere or the next page has set its own
+      if (document.activeElement === document.body || document.activeElement === null) button?.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true });
+    };
+  }, [placed]);
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
@@ -345,16 +373,30 @@ export function Popover({ trigger, children, align = 'end', width = 320, open: c
       document.removeEventListener('mousedown', close);
       document.removeEventListener('keydown', esc);
     };
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  });
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    // the list itself, not one that a field inside it has opened elsewhere
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    if (e.key === 'Escape') {
+      e.stopPropagation(); // closes the list only, not a dialog around its button
+      setOpen(false);
+    } else if (e.key === 'Tab') {
+      const items = focusables(e.currentTarget);
+      const edge = e.shiftKey ? items[0] : items.at(-1);
+      if (edge && document.activeElement !== edge && document.activeElement !== e.currentTarget) return;
+      if (items.length && document.activeElement === e.currentTarget && !e.shiftKey) return;
+      e.preventDefault();
+      setOpen(false);
+    }
+  };
   return (
     <>
       <span ref={anchor} className="inline-flex min-w-0 max-w-full">
         {trigger({ onClick: () => setOpen(!open), 'aria-expanded': open })}
       </span>
       {open &&
-        pos &&
         createPortal(
-          <div ref={panel} style={{ top: pos.top, left: pos.left, width: Math.min(width, window.innerWidth - 16) }} className="fixed z-[75] max-h-[75vh] animate-fade-in overflow-y-auto rounded-2xl border border-line bg-surface shadow-pop">
+          <div ref={panel} tabIndex={-1} onKeyDown={onKeyDown} style={pos ?? { top: 0, left: 0, width, visibility: 'hidden' }} className="fixed z-[75] animate-fade-in overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface shadow-pop focus:outline-none">
             {typeof children === 'function' ? children(() => setOpen(false)) : children}
           </div>,
           document.body,

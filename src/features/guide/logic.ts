@@ -35,9 +35,12 @@ export function isAt(to: string, pathname: string, search: string): boolean {
   return path === pathname && [...new URLSearchParams(query)].every(([k, v]) => now.get(k) === v);
 }
 
-/** A save opened the next step's record (a new role, plan …): the guide goes on by itself. */
-export function movesOn(step: GuideStep, next: GuideStep | undefined, screen: string | null): boolean {
-  return next !== undefined && next.screen !== step.screen && next.screen === screen;
+/**
+ * A save opened the next step's record (a new role, plan …): the guide goes on by itself. Only once the page of this step
+ * was there (`seen`): a guide may start on the page of a later step, and its first page is still on its way.
+ */
+export function movesOn(step: GuideStep, next: GuideStep | undefined, screen: string | null, seen: boolean): boolean {
+  return seen && next !== undefined && next.screen !== step.screen && next.screen === screen;
 }
 
 /** Back works unless the step before was on another screen that the guide cannot open (the form that made this record). */

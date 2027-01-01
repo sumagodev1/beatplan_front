@@ -1,7 +1,7 @@
 /**
  * Real answers of the server for the reports and dashboard cards (`answers.json`): recorded from beatplan_back c884a66
  * while its own integration tests ran (test/integration/phase11-reports*.int-spec.ts, phase11-dashboards), shortened to
- * a few rows, nothing changed by hand. The people and shops in them are those of the server's test organizations.
+ * a few rows, nothing changed by hand; RPT-14, 21 and 23 again from 701ad46 (the employee filter, P11-B214). The people and shops in them are those of the server's test organizations.
  *
  * The in-browser mock never makes up a figure (P11-W85), so it cannot show places as rows, charts, or the rows behind a
  * group. With `setRecordedAnswers(true)` (browser tests: `__bp.recordedAnswers`) it answers the reports it does not
@@ -16,6 +16,8 @@ export interface RecordedRun {
   answer: Record<string, unknown>;
 }
 export interface RecordedReport {
+  /** Only when recorded from another version than `server` of the whole file. */
+  server?: string;
   definition: Record<string, unknown> & { code: string; title: string; description: string | null; group: { code: string; label: string }; pickers: string[] };
   runs: RecordedRun[];
 }

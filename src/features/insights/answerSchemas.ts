@@ -66,6 +66,11 @@ const head = {
   hiddenPeople: z.literal(true).optional(),
 };
 
+/** GET /kpis: only what the web reads of a KPI. */
+export const kpiListSchema = z.object({
+  items: z.array(z.object({ code: z.string(), direction: z.enum(['UP', 'DOWN', 'NONE']), thresholds: z.object({ good: z.number(), warn: z.number() }).nullable() }).loose()),
+});
+
 export const kpiValuesSchema: z.ZodType<KpiValues> = z.object({ ...head, items: z.array(kpiValueSchema) }).loose();
 
 const rowKey = z.union([

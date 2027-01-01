@@ -7,6 +7,7 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { AlertTriangle, CalendarClock, History, Pencil, Plus, Sigma } from 'lucide-react';
+import { invalidateStudio } from '@/features/studio/hooks';
 import { t, getLocale } from '@/i18n';
 import { Badge, Button, Callout, DataTable, EmptyState, PageHeader, type Column } from '@/components/ui';
 import { useAsync } from '@/auth/hooks';
@@ -64,6 +65,7 @@ export default function KpiSettings() {
     catalogue.reload();
   };
   const saved = (_row: KpiDefinition, created: boolean) => {
+    invalidateStudio(); // direction and colour limits are also used by the target pages
     toast.success(t(created ? 'insights.kpi.created' : 'insights.kpi.saved'));
     setEditing(null);
     reload();

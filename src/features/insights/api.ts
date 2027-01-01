@@ -6,11 +6,13 @@
  */
 import { newIdempotencyKey, type HttpClient } from '@/api';
 import { tenantAuth } from '@/auth';
-import { filterOptionsSchema, kpiBreakdownSchema, kpiValuesSchema } from './answerSchemas';
+import { filterOptionsSchema, kpiBreakdownSchema, kpiListSchema, kpiValuesSchema } from './answerSchemas';
 import type { FilterOptions, FilterOptionsQuery, KpiBreakdown, KpiBreakdownRequest, KpiValues, KpiValuesRequest } from './types';
 
 export function insightsApiFor(client: () => HttpClient) {
   return {
+    /** `GET /kpis`, about myself (no view key needed): direction and colour limits of every KPI that is switched on. */
+    kpis: async () => (await client().get('/kpis', { schema: kpiListSchema, query: { own: 'true' } })).data.items,
     values: async (req: KpiValuesRequest): Promise<KpiValues> => (await client().post('/kpis/values', req, { schema: kpiValuesSchema, idempotencyKey: newIdempotencyKey() })).data,
     breakdown: async (req: KpiBreakdownRequest): Promise<KpiBreakdown> => (await client().post('/kpis/breakdown', req, { schema: kpiBreakdownSchema, idempotencyKey: newIdempotencyKey() })).data,
     /** §8.2b: `key` and `ids` are sent as one comma-separated value each. */

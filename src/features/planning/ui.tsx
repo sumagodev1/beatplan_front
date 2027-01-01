@@ -15,7 +15,9 @@ import { useOrgFormat } from '@/features/orgcore/ui';
 import type { Tone } from '@/types';
 import { periodsApi } from './api';
 import { PERMS8, type Perm8 } from './perms';
-import { achievementTone, type AchievementBands } from './policy';
+import { achievementRule, achievementTone } from './policy';
+import { insightsApi } from '@/features/insights/api';
+import { latinDigits, numberLocaleOf } from '@/lib/numberLocale';
 import { orgDayOf } from '@/lib/time';
 import type { ItemSource, Kpi, Period, PeriodKind, TargetType, WfState } from './schemas';
 
@@ -26,18 +28,6 @@ export function useP8(): P8Perms {
   return useMemo(() => Object.fromEntries(Object.entries(PERMS8).map(([k, keys]) => [k, keys.some((x) => p.has(x))])) as P8Perms, [p]);
 }
 
-/**
- * Number locale of the organization (code review M9): its own `locale` when set, else its language, else the browser's.
- * A language without a region (`en`, `hi`, `mr`) is the one of India: 6,00,000 as on cards, in reports and in notices of
- * the server, never 600,000. Never chosen from the currency.
- */
-export function numberLocaleOf(locale: string | null | undefined, language: string | null | undefined): string | undefined {
-  const own = locale || language;
-  if (!own) return undefined;
-  return ['en', 'hi', 'mr'].includes(own) ? `${own}-IN` : own;
-}
-/** Figures have the same digits on every screen (0–9, as reports, cards and files write them), also in Marathi. */
-export const latinDigits = (locale: string | undefined): string | undefined => (locale && !locale.includes('-u-') ? `${locale}-u-nu-latn` : locale);
 /** How digits that are not shown are dropped: to the nearest, or always down / up (a missed target, `usePlanFormat().figure`). */
 type Rounding = 'down' | 'up';
 const ROUNDING = { near: {}, down: { roundingMode: 'floor' }, up: { roundingMode: 'ceil' } } as const;
@@ -102,11 +92,14 @@ export function usePlanFormat() {
       unit: (v: number | null | undefined, code: TargetType['unit'] | undefined) => unit(v, code),
       /**
        * Target, actual or gap of one row. A missed target never reads as reached (P11-B190 / P11-B191): while the actual is
-       * below the target, the actual is cut (119.996 of 120 km → 119.99 km), target and gap are rounded up.
+       * below the target, the actual is cut (119.996 of 120 km → 119.99 km), target and gap are rounded up. Just above the
+       * target (missed where lower is better) the other way round, when both would read the same.
        */
       figure: (k: Pick<Kpi, 'target' | 'actual' | 'gap'>, part: 'target' | 'actual' | 'gap', code: TargetType['unit'] | undefined) => {
-        const missed = typeof k.actual === 'number' && typeof k.target === 'number' && k.actual < k.target;
-        return unit(k[part], code, !missed ? 'near' : part === 'actual' ? 'down' : 'up');
+        const { target, actual } = k;
+        if (typeof actual !== 'number' || typeof target !== 'number' || actual === target) return unit(k[part], code);
+        if (actual < target) return unit(k[part], code, part === 'actual' ? 'down' : 'up');
+        return unit(k[part], code, unit(actual, code) !== unit(target, code) ? 'near' : part === 'actual' ? 'up' : 'down');
       },
       /** Achievement: below 100 it is cut, so 99.996 is never "100%". */
       achieved: (v: number | null | undefined) => pct(v, typeof v === 'number' && v < 100 ? 'down' : 'near'),
@@ -204,13 +197,15 @@ export function PeriodPicker({ periods, value, onChange, label, testId }: { peri
   );
 }
 
-/** Achievement % with a tone (shared bands ./policy, the same as mobile; KPI metadata may set its own). */
-export function AchievementBadge({ pct, bands, testId }: { pct: number | null | undefined; bands?: AchievementBands; testId?: string }) {
+/** Achievement % in the colours of the KPI settings (./policy); `kpiKey` = the KPI of the target's type: is lower better? */
+export function AchievementBadge({ pct, kpiKey, testId }: { pct: number | null | undefined; kpiKey?: string | null; testId?: string }) {
   const fmt = usePlanFormat();
+  const kpis = useStudioCached('p11-kpis', insightsApi.kpis);
   if (pct === null || pct === undefined) return <span className="text-ink-3">—</span>;
+  const tone = achievementTone(pct, achievementRule(kpis.data ?? undefined, kpiKey));
   return (
-    <span data-testid={testId} data-tone={achievementTone(pct, bands)}>
-      <Badge tone={achievementTone(pct, bands)}>{fmt.achieved(pct)}</Badge>
+    <span data-testid={testId} data-tone={tone}>
+      <Badge tone={tone}>{fmt.achieved(pct)}</Badge>
     </span>
   );
 }
@@ -235,12 +230,12 @@ export function achievementReasonText(kpi: Pick<Kpi, 'target' | 'gap' | 'achieve
 }
 
 /** The achievement badge, or "—" with why it is empty (never 0). */
-export function AchievementValue({ kpi, bands, testId }: { kpi: Pick<Kpi, 'target' | 'gap' | 'achievementPct' | 'reason'>; bands?: AchievementBands; testId?: string }) {
+export function AchievementValue({ kpi, kpiKey, testId }: { kpi: Pick<Kpi, 'target' | 'gap' | 'achievementPct' | 'reason'>; kpiKey: string | null | undefined; testId?: string }) {
   const why = achievementReasonText(kpi);
   if (!why || (kpi.achievementPct !== null && kpi.achievementPct !== undefined))
     return (
       <span className="inline-flex flex-col items-end">
-        <AchievementBadge pct={kpi.achievementPct} bands={bands} testId={testId} />
+        <AchievementBadge pct={kpi.achievementPct} kpiKey={kpiKey} testId={testId} />
         {why && (
           <span className="text-xs font-normal text-ink-3" data-testid="achievement-not-known">
             {why}
@@ -302,7 +297,8 @@ export function ActualValue({ kpi, unit }: { kpi: Pick<Kpi, 'target' | 'actual' 
 }
 
 /** Target / Planned / Actual / Gap / Achievement cells of one KPI row. */
-export function KpiCells({ kpi, unit }: { kpi: Kpi; unit: TargetType['unit'] }) {
+export function KpiCells({ kpi, type }: { kpi: Kpi; type: Pick<TargetType, 'unit' | 'kpiKey'> }) {
+  const unit = type.unit;
   const fmt = usePlanFormat();
   return (
     <dl className="grid grid-cols-5 gap-2 text-[13px]">
@@ -315,7 +311,7 @@ export function KpiCells({ kpi, unit }: { kpi: Kpi; unit: TargetType['unit'] }) 
       <div>
         <dt className="text-xs text-ink-3">{t('p8.kpi.achievement')}</dt>
         <dd>
-          <AchievementValue kpi={kpi} />
+          <AchievementValue kpi={kpi} kpiKey={type.kpiKey} />
         </dd>
       </div>
     </dl>

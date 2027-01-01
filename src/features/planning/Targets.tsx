@@ -182,7 +182,7 @@ export function MyTargetsPage() {
     { key: 'planned', header: t('p8.kpi.planned'), align: 'right', hideBelow: 'md', cell: (r) => <PlannedValue kpi={r} unit={r.type.unit} /> },
     { key: 'actual', header: t('p8.kpi.actual'), align: 'right', cell: (r) => <ActualValue kpi={r} unit={r.type.unit} /> },
     { key: 'gap', header: t('p8.kpi.gap'), align: 'right', hideBelow: 'sm', cell: (r) => fmt.figure(r, 'gap', r.type.unit) },
-    { key: 'ach', header: t('p8.kpi.achievement'), align: 'right', cell: (r) => <AchievementValue kpi={r} /> },
+    { key: 'ach', header: t('p8.kpi.achievement'), align: 'right', cell: (r) => <AchievementValue kpi={r} kpiKey={r.type.kpiKey} /> },
   ];
   return (
     <>
@@ -509,7 +509,7 @@ function TargetEditor({ target, closed, alloc, onAlloc, reload }: { target: Targ
             {t('p8.targets.shareOnly')}
           </p>
         )}
-        <KpiCells kpi={target.achievement} unit={type.unit} />
+        <KpiCells kpi={target.achievement} type={type} />
         {target.approvalRequestId && <Callout className="mt-3">{t('p8.targets.pending')}</Callout>}
       </Card>
       <Card data-testid="p8-target-children">
@@ -743,7 +743,7 @@ function Achievement({ periodId, userId, nodeId, onNode }: { periodId: string; u
     { key: 'planned', header: t('p8.kpi.planned'), align: 'right', cell: (r) => <PlannedValue kpi={r} unit={r.type.unit} /> },
     { key: 'actual', header: t('p8.kpi.actual'), align: 'right', cell: (r) => <ActualValue kpi={r} unit={r.type.unit} /> },
     { key: 'gap', header: t('p8.kpi.gap'), align: 'right', cell: (r) => fmt.figure(r, 'gap', r.type.unit) },
-    { key: 'ach', header: t('p8.kpi.achievement'), align: 'right', cell: (r) => <AchievementValue kpi={r} /> },
+    { key: 'ach', header: t('p8.kpi.achievement'), align: 'right', cell: (r) => <AchievementValue kpi={r} kpiKey={r.type.kpiKey} /> },
   ];
   return (
     <div className="space-y-4">

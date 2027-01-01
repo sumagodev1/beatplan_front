@@ -5,22 +5,26 @@
  */
 import type { Tone } from '@/types';
 
-/**
- * Achievement colour bands, the same values on web and mobile (beatplan_mobileapp `src/core/targets.ts`
- * `ACHIEVEMENT_THRESHOLDS = { success: 100, warning: 75 }`): at or above `good` → green, at or above `warn` → amber,
- * else red. A KPI definition / target type may carry its own `metadata.achievementBands` ({ good, warn }); that wins.
- */
-export const ACHIEVEMENT_BANDS = { good: 100, warn: 75 } as const;
-/** The same values under the mobile app's name. */
-export const ACHIEVEMENT_THRESHOLDS = { success: ACHIEVEMENT_BANDS.good, warning: ACHIEVEMENT_BANDS.warn } as const;
-export type AchievementBands = { good: number; warn: number };
-export function achievementTone(pct: number, bands: AchievementBands = ACHIEVEMENT_BANDS): Tone {
-  return pct >= bands.good ? 'green' : pct >= bands.warn ? 'amber' : 'red';
+/** Of a KPI as `GET /kpis` sends it: its direction and colour limits; `thresholds` null = the organization shows no colours. */
+export type KpiLimits = { code: string; direction: 'UP' | 'DOWN' | 'NONE'; thresholds: { good: number; warn: number } | null };
+export type AchievementRule = { limits: KpiLimits['thresholds']; lowerIsBetter: boolean };
+/** Only while the server has sent no limits (the KPI is switched off, or the list has not arrived); the seed has the same. */
+const LIMITS_UNKNOWN = { good: 100, warn: 75 } as const;
+const ACHIEVEMENT_KPI = 'target_achievement_pct';
+
+/** The colours of an achievement: the limits of the KPI "Target achievement", the direction of the KPI the target is set for. */
+export function achievementRule(kpis: readonly KpiLimits[] | undefined, kpiKey: string | null | undefined): AchievementRule {
+  const achievement = kpis?.find((k) => k.code === ACHIEVEMENT_KPI);
+  return { limits: achievement ? achievement.thresholds : LIMITS_UNKNOWN, lowerIsBetter: !!kpiKey && kpis?.find((k) => k.code === kpiKey)?.direction === 'DOWN' };
 }
-/** Bands from KPI / target-type metadata when they are valid numbers, else the shared default. */
-export function bandsOf(meta: unknown): AchievementBands {
-  const b = (meta as { achievementBands?: { good?: unknown; warn?: unknown } } | null | undefined)?.achievementBands;
-  return b && typeof b.good === 'number' && typeof b.warn === 'number' && b.warn <= b.good ? { good: b.good, warn: b.warn } : ACHIEVEMENT_BANDS;
+/**
+ * At or above `good` green, at or above `warn` amber, else red. Where lower is better 100 % is the most that is allowed,
+ * so the limits count from the other side: 75 becomes 125.
+ */
+export function achievementTone(pct: number, rule: AchievementRule = achievementRule(undefined, null)): Tone {
+  if (!rule.limits) return 'neutral';
+  const reached = (limit: number) => (rule.lowerIsBetter ? pct <= 200 - limit : pct >= limit);
+  return reached(rule.limits.good) ? 'green' : reached(rule.limits.warn) ? 'amber' : 'red';
 }
 
 /**

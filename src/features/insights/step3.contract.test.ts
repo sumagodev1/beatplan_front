@@ -16,6 +16,7 @@ import { installPlatformMock } from '@/features/platform/mock';
 import { installHierarchyMock } from '@/features/hierarchy/mock';
 import { installStudioMock } from '@/features/studio/mock';
 import { installOrgCoreMock } from '@/features/orgcore/mock';
+import { installPlanningMock } from '@/features/planning/mock';
 import { contractSpecPath, requireSpecInCi } from '@/test/contractSpec';
 import { openApiCheck, type OpenApiDoc } from '@/test/openapiCheck';
 import { installExportsMock } from './exports/mock';
@@ -60,6 +61,7 @@ beforeAll(() => {
   installHierarchyMock(server, auth, { persist: false });
   installStudioMock(server, auth, { persist: false });
   installOrgCoreMock(server, auth, { persist: false });
+  installPlanningMock(server, auth, { persist: false });
   installInsightsMock(server, auth, { persist: false });
   installExportsMock(server, auth, { persist: false });
 });

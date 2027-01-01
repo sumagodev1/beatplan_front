@@ -85,6 +85,12 @@ const attendance = z
 const tasks = z.object({ open: N, dueToday: N, overdue: N }).loose();
 const nullableGroup = <T extends z.ZodRawShape>(shape: T) => z.object(shape).loose().nullable();
 
+const targetType = z.object({ code: z.string(), labels, unit: z.string(), aggregation: z.string(), kpiKey: z.string().nullable() }).loose();
+const num = z.number().nullable();
+/** `reason` open: a reason this web does not know says "not available", it never breaks the card. */
+const targetValues = { target: num, actual: num, gap: num, achievementPct: num, reason: z.string().optional(), hiddenPeople: z.literal(true).optional(), direction: z.enum(['UP', 'DOWN', 'NONE']).optional(), level: z.enum(['GOOD', 'WARN', 'LOW']).optional() };
+const targetsOf = z.object({ kind: z.string(), id: z.string().optional(), name: z.string().optional() }).loose();
+
 /** The shape of `data`, per widget (§8.2). */
 const DATA: Record<DataWidget, z.ZodType> = {
   kpi_row: kpiValuesSchema,
@@ -155,7 +161,7 @@ const DATA: Record<DataWidget, z.ZodType> = {
       items: z.array(
         z
           .object({
-            type: z.object({ code: z.string(), labels, unit: z.string(), aggregation: z.string(), kpiKey: z.string().nullable() }).loose(),
+            type: targetType,
             target: z.number(),
             planned: z.number().nullable(),
             actual: z.number().nullable(),
@@ -166,6 +172,20 @@ const DATA: Record<DataWidget, z.ZodType> = {
       ),
     })
     .loose(),
+  target_achievement: z
+    .object({
+      of: targetsOf,
+      periodKind: z.enum(['WEEK', 'MONTH']),
+      from: z.string(),
+      to: z.string(),
+      closed: z.boolean(),
+      count: N.optional(),
+      items: z.array(
+        z.object({ typeCode: z.string(), type: targetType, ...targetValues, planned: num, plannedReason: z.string().optional(), closedValueAvailable: z.literal(false).optional() }).loose(),
+      ),
+    })
+    .loose(),
+  target_trend: z.object({ of: targetsOf, type: targetType.nullable(), points: z.array(z.object({ from: z.string(), to: z.string(), ...targetValues }).loose()) }).loose(),
   my_pending_work: z.object({ visitsPending: N, visitsMissed: N, tasksOverdue: N, total: N }).loose(),
   my_attendance: z
     .object({

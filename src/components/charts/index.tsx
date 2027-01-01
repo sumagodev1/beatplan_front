@@ -5,7 +5,7 @@
  */
 import { t } from '@/i18n';
 import { useState, type ReactNode } from 'react';
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { BarChart3, Table2 } from 'lucide-react';
 import { orgNumberLocale } from '@/auth/orgNumberLocale';
 import { cn } from '@/lib/utils';
@@ -110,7 +110,7 @@ export function LineChartX({ data, xKey, series, height = 220, yFormat = id, xFo
   );
 }
 
-export function BarChartX({ data, xKey, series, height = 220, yFormat = id, xFormat, stacked, horizontal, showLegend = true, barSize }: CartesianProps & { stacked?: boolean; horizontal?: boolean; barSize?: number }) {
+export function BarChartX({ data, xKey, series, height = 220, yFormat = id, xFormat, stacked, horizontal, showLegend = true, barSize, mark }: CartesianProps & { stacked?: boolean; horizontal?: boolean; barSize?: number; /** A line across upright bars, e.g. the target. */ mark?: { value: number; label: string } }) {
   const legend = showLegend && series.length > 1;
   return (
     <div className="min-w-0">
@@ -131,6 +131,7 @@ export function BarChartX({ data, xKey, series, height = 220, yFormat = id, xFor
               </>
             )}
             <Tooltip content={<TooltipCard format={yFormat} labelFormat={xFormat} />} cursor={{ fill: 'rgba(16,24,40,0.04)' }} />
+            {mark && !horizontal && <ReferenceLine y={mark.value} ifOverflow="extendDomain" stroke="#5a6e6c" strokeDasharray="4 3" label={{ value: mark.label, position: 'insideTopRight', fontSize: 11, fill: '#5a6e6c' }} />}
             {series.map((s, i) => {
               const last = i === series.length - 1;
               const radius: [number, number, number, number] = stacked && !last ? [0, 0, 0, 0] : horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0];

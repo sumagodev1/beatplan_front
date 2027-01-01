@@ -17593,6 +17593,39 @@ export interface components {
                 achievementPct: number | null;
             }[];
         };
+        WidgetTargetsOf: {
+            /** @enum {string} */
+            kind: "ORG" | "NODE" | "USER" | "ME" | "PEOPLE";
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+        };
+        WidgetTargetAchievement: {
+            of: components["schemas"]["WidgetTargetsOf"];
+            /** @enum {string} */
+            periodKind: "WEEK" | "MONTH";
+            from: string;
+            to: string;
+            closed: boolean;
+            count?: number;
+            items: components["schemas"]["TargetAchievement"][];
+        };
+        WidgetTargetTrend: {
+            of: components["schemas"]["WidgetTargetsOf"];
+            type: components["schemas"]["TargetTypeInfo"] | null;
+            points: {
+                from: string;
+                to: string;
+                target: number | null;
+                actual: number | null;
+                gap: number | null;
+                achievementPct: number | null;
+                /** @enum {string} */
+                reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL" | "NOT_OPEN";
+                /** @enum {boolean} */
+                hiddenPeople?: true;
+            }[];
+        };
         WidgetMyPending: {
             visitsPending: number;
             visitsMissed: number;
@@ -17825,6 +17858,30 @@ export interface components {
             /** @enum {string} */
             widget: "my_target";
             data: components["schemas"]["WidgetMyTarget"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
+            /** @enum {string} */
+            widget: "target_achievement";
+            data: components["schemas"]["WidgetTargetAchievement"];
+        } | {
+            /** Format: uuid */
+            id: string;
+            generatedAt: string;
+            filterIgnored: ("nodeId" | "territoryNodeId" | "teamId" | "userId" | "customerId")[];
+            targetType?: {
+                code: string;
+                label: string;
+            } | null;
+            /** @enum {string} */
+            widget: "target_trend";
+            data: components["schemas"]["WidgetTargetTrend"];
         } | {
             /** Format: uuid */
             id: string;

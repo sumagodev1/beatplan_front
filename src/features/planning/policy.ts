@@ -19,13 +19,22 @@ export function achievementRule(kpis: readonly KpiLimits[] | undefined, kpiKey: 
 }
 /**
  * At or above `good` green, at or above `warn` amber, else red. Where lower is better 100 % is the most that is allowed,
- * so the limits count from the other side: 75 becomes 125.
+ * so the limits count from the other side: 75 becomes 125. But above 100 the target is missed, so never green there
+ * (the server's `judgeOf`, P11-B220).
  */
 export function achievementTone(pct: number, rule: AchievementRule = achievementRule(undefined, null)): Tone {
   if (!rule.limits) return 'neutral';
   const reached = (limit: number) => (rule.lowerIsBetter ? pct <= 200 - limit : pct >= limit);
-  return reached(rule.limits.good) ? 'green' : reached(rule.limits.warn) ? 'amber' : 'red';
+  const kept = !rule.lowerIsBetter || pct <= 100;
+  return kept && reached(rule.limits.good) ? 'green' : reached(rule.limits.warn) ? 'amber' : 'red';
 }
+
+/** The server's own judgement, where an answer has one (`direction`, `level`, P11-B220); without limits it has no level. */
+export type Judged = { direction?: 'UP' | 'DOWN' | 'NONE'; level?: 'GOOD' | 'WARN' | 'LOW' };
+const LEVEL_TONE = { GOOD: 'green', WARN: 'amber', LOW: 'red' } as const;
+/** The server's judgement first; an answer without one is coloured by the limits of the KPI settings. */
+export const judgedTone = (pct: number, judged: Judged, rule: AchievementRule): Tone =>
+  judged.direction ? (judged.level ? LEVEL_TONE[judged.level] : 'neutral') : achievementTone(pct, rule);
 
 /**
  * Plan item states the server counts for capacity and duplicates (beatplan_back `LIVE_ITEM_STATES`, plans.service.ts).

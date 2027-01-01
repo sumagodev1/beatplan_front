@@ -4,6 +4,7 @@
  * refused, the organization's templates with version and reason.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { t as tr } from '@/i18n';
 import { ApiError, createHttpClient, createMockServer } from '@/api';
 import { seedPlatform } from '@/data/seed/platform';
 import { usePlatform } from '@/store/platform';
@@ -15,6 +16,7 @@ import { installHierarchyMock } from '@/features/hierarchy/mock';
 import { installStudioMock, mockMasterValues, mockStudioState } from '@/features/studio/mock';
 import { installOrgCoreMock } from '@/features/orgcore/mock';
 import { installFieldworkMock } from '@/features/fieldwork/mock';
+import { installPlanningMock } from '@/features/planning/mock';
 import { installInsightsMock } from '../mock';
 import { dashboardsApiFor } from './api';
 import { resetMockDashboards } from './dashboardsMock';
@@ -30,6 +32,7 @@ installHierarchyMock(server, auth, { persist: false });
 installStudioMock(server, auth, { persist: false });
 installOrgCoreMock(server, auth, { persist: false });
 installFieldworkMock(server, auth, { persist: false });
+installPlanningMock(server, auth, { persist: false });
 installInsightsMock(server, auth, { persist: false });
 
 const err = async (p: Promise<unknown>) => {
@@ -69,9 +72,9 @@ describe('dashboards mock (B5 shapes)', () => {
     expect((await err(api.layout('ORG_ADMIN'))).code).toBe('NOT_FOUND');
   });
 
-  it('a layout has no card that waits for B4b; its filters are those of its cards; the period is the default', async () => {
+  it('a layout has the cards of targets (P11-B217); its filters are those of its cards; the period is the default', async () => {
     const l = await api.layout('ORG_ADMIN');
-    expect(l.widgets.map((w) => w.widget)).not.toContain('target_achievement');
+    expect(l.widgets.find((w) => w.widget === 'target_achievement')).toMatchObject({ usesPeriod: true, usesFilters: ['nodeId', 'territoryNodeId', 'teamId', 'userId'] });
     expect(l.period).toEqual({ preset: 'THIS_MONTH' });
     expect(l.filters).toEqual(expect.arrayContaining(['nodeId', 'userId']));
     expect(l.widgets.find((w) => w.widget === 'kpi_row')).toMatchObject({ usesPeriod: true, usesFilters: ['nodeId', 'territoryNodeId', 'teamId', 'userId'] });
@@ -106,7 +109,12 @@ describe('dashboards mock (B5 shapes)', () => {
     expect((await api.templates()).map((x) => x.key)).toEqual(['ORG_ADMIN', 'BUSINESS_HEAD', 'REGIONAL', 'TEAM_LEADER', 'MANAGER', 'EMPLOYEE']);
     const t = await api.template('MANAGER');
     expect(t.maxWidgets).toBeGreaterThan(0);
-    expect(t.catalogue.find((c) => c.widget === 'target_trend')?.available).toBe(false);
+    const trend = t.catalogue.find((c) => c.widget === 'target_trend')!;
+    expect(trend.available).toBeUndefined();
+    // the guide names the cards as the catalogue does
+    for (const w of ['target_achievement', 'target_trend'] as const) expect(tr(`insights.dash.card.${w}`)).toBe(t.catalogue.find((c) => c.widget === w)!.labels.en);
+    expect(trend.fields.map((f) => [f.key, f.type, f.default])).toEqual([['type', 'CHOICE', null], ['months', 'INT', 6]]);
+    expect(trend.fields[0]!.options).toContain('SALES');
     const fewer = await api.updateTemplate('MANAGER', { version: t.version, widgets: t.widgets.slice(1).map(({ id, widget }) => ({ id, widget })), reason: 'Less' });
     expect(fewer).toMatchObject({ version: t.version + 1, changed: true });
     expect(fewer.widgets).toHaveLength(t.widgets.length - 1);
@@ -115,6 +123,35 @@ describe('dashboards mock (B5 shapes)', () => {
     expect(await api.resetTemplate('MANAGER', { version: fewer.version, reason: 'Default' })).toMatchObject({ changed: false, version: fewer.version + 1 });
     caller = { tenantId: 'ten_nova', userId: employee };
     expect((await err(api.templates())).code).toBe('FORBIDDEN');
+  });
+
+  it('the cards of targets: whose, the items of the achievement route, and the last months with the running one at the end', async () => {
+    const l = await api.layout('ORG_ADMIN');
+    const id = l.widgets.find((w) => w.widget === 'target_achievement')!.id;
+    const whole = await api.data(id, { period: { preset: 'THIS_MONTH' } });
+    if (whole.widget !== 'target_achievement') throw new Error(whole.widget);
+    expect(whole.data).toMatchObject({ of: { kind: 'NODE' }, periodKind: 'MONTH' });
+    expect(whole.data.items.map((x) => x.typeCode)).toEqual(expect.arrayContaining(['SALES', 'COVERAGE']));
+    expect(whole.data.count).toBeUndefined();
+    for (const x of whole.data.items) if (x.achievementPct === null) expect(x.reason).toBeTruthy();
+    // a person without a target has no line, never a 0
+    const one = await api.data(id, { period: { preset: 'THIS_MONTH' }, userId: employee });
+    expect(one.data).toMatchObject({ of: { kind: 'USER', id: employee }, items: [] });
+    // the same card for weeks: everybody in the field has a share, so a team or several filters are a sum of people
+    const t = await api.template('ORG_ADMIN');
+    const weekly = await api.updateTemplate('ORG_ADMIN', {
+      version: t.version,
+      reason: 'Weeks',
+      widgets: [...t.widgets.map(({ id, widget, config }) => (widget === 'target_achievement' ? { id, widget, config: { types: ['VISIT'], periodKind: 'WEEK' } } : { id, widget, config })), { widget: 'target_trend' as const }],
+    });
+    const node = (whole.data.of as { id: string }).id;
+    const sum = await api.data(id, { period: { preset: 'THIS_WEEK' }, nodeId: node, userId: employee });
+    expect(sum.data).toMatchObject({ of: { kind: 'PEOPLE' }, periodKind: 'WEEK' });
+    const trend = await api.data(weekly.widgets.at(-1)!.id, {});
+    if (trend.widget !== 'target_trend') throw new Error(trend.widget);
+    expect(trend.data.points).toHaveLength(6);
+    expect(trend.data.points[0]).toMatchObject({ target: null, achievementPct: null, reason: 'NO_BASE' });
+    expect(trend.data.points.map((p) => p.from)).toEqual([...trend.data.points.map((p) => p.from)].sort());
   });
 
   describe('figures about targets on a card (P11-K82)', () => {

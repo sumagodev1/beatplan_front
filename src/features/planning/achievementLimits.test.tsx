@@ -1,6 +1,7 @@
 /** One figure, one colour: the targets page takes the colour limits of the KPI, as the dashboard does (D.2); a target just missed never looks reached. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { kpiListSchema } from '@/features/insights/answerSchemas';
 import { invalidateStudio } from '@/features/studio/hooks';
 
 const kpis = vi.hoisted(() => vi.fn());
@@ -37,6 +38,10 @@ describe('AchievementBadge', () => {
   it('the numbers of today (100 / 75) when the server sends none', async () => {
     kpis.mockRejectedValue(new Error('no'));
     render(<AchievementBadge pct={92} testId="up" />);
+  it('one odd entry of the list is left out, the limits of the others count', () => {
+    const good = { code: 'target_achievement_pct', direction: 'UP', thresholds: { good: 90, warn: 50 }, label: 'x' };
+    expect(kpiListSchema.parse({ items: [{ code: 'odd', direction: 'SIDEWAYS', thresholds: null }, good, null, { ...good, code: 'half', thresholds: { good: 1 } }] }).items).toEqual([good]);
+  });
     await waitFor(() => expect(kpis).toHaveBeenCalled());
     expect(screen.getByTestId('up')).toHaveAttribute('data-tone', 'amber');
   });

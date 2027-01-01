@@ -286,7 +286,7 @@ export const enGuide = {
   'guide.weekClose.close.title': 'Close it',
   'guide.weekClose.close.body': 'Press “{close}”. A window names the week and lists what happens. This cannot be undone. If no answer comes, press again: a week is never closed twice.',
   'guide.weekClose.after.title': 'Afterwards',
-  'guide.weekClose.after.body': 'The figures stay as they are now, also when something is changed later. Missed and pending work has moved on, with its history: to the same weekday of the week after, or to the next working day if that day was past or a day off. Work of inactive people or {customers} stays open. All closed weeks are on the tab “{closed}”.',
+  'guide.weekClose.after.body': 'The figures stay as they are now, also when something is changed later. Missed and pending work has moved on, with its history: to the same weekday of the week after, or to the next working day if that day was past or a day off. Work of inactive people or {customers}, and work that waits for an approval, stays open. All closed weeks are on the tab “{closed}”.',
   'guide.kpis.title': 'Define a KPI',
   'guide.kpis.about': 'Decide how a figure is counted and when it is good, or add your own.',
   'guide.kpis.list.title': 'All KPIs',

@@ -264,7 +264,7 @@ export const enGuide = {
   'guide.visit.title': 'Look at {visits}',
   'guide.visit.about': 'What was done on a day, and the details of one {visit}.',
   'guide.visit.day.title': 'Day and totals',
-  'guide.visit.day.body': 'Choose the day. The totals above the list also filter it. “{moved}” is listed, but counts on its new day.',
+  'guide.visit.day.body': 'Choose the day. The totals above the list also filter it. “{moved}” is listed, but counts on its new day. If your workflow was changed, “{status}” also offers the earlier states that some {visits} still have.',
   'guide.visit.pick.title': 'Open one',
   'guide.visit.pick.body': 'Click a name in the list.',
   'guide.visit.look.title': 'The details',

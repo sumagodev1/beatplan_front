@@ -26,7 +26,7 @@ import { useFileViewer } from './FileViewer';
 import { VISIT_SOURCES, type VisitDetail, type VisitRow } from './schemas';
 import { PlacesHidden } from './PlacesHidden';
 import { distanceText } from './visitsText';
-import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths, useStateLabel, VISIT_FLAGS } from './ui';
+import { codeWord, FlagBadges, StateLabel, Tile, useData, useFieldFormat, useP9, useP9Paths, useStateLabel, useWorkflowStateOptions, VISIT_FLAGS } from './ui';
 
 const FLAG_FILTERS = VISIT_FLAGS;
 /** Flags a reviewer must see first in the narrow flag cell (a check-in without a position, §11.8 H8). */
@@ -35,6 +35,23 @@ const reviewOrder = (flags: readonly string[]) => [...flags].sort((a, b) => Numb
 /** "No location at check-in · Location permission off" — the reason is null when an older app build did not send one. */
 export function noFixText(reason: string | null | undefined) {
   return reason ? `${codeWord('flag', 'NO_FIX')} · ${codeWord('noFix', reason)}` : `${codeWord('flag', 'NO_FIX')} · ${t('p10.vis.noFixUnknown')}`;
+}
+
+/**
+ * Choices of the status filter, each code once. The published workflow's states come first, then those that visits under
+ * an older version still have (P11-C78): where such a one has the same name as an earlier choice, it says that it is older.
+ */
+export function visitStatusOptions(states: { value: string; label: string }[]): { value: string; label: string }[] {
+  const codes = new Set<string>();
+  const names = new Set<string>();
+  const out: { value: string; label: string }[] = [];
+  for (const s of states) {
+    if (codes.has(s.value)) continue;
+    codes.add(s.value);
+    out.push(names.has(s.label) ? { value: s.value, label: t('p11.vis.olderState', { state: s.label }) } : s);
+    names.add(s.label);
+  }
+  return out;
 }
 
 /* ---------------- monitor (OA-19 / MG-06 / my visits) ---------------- */
@@ -56,6 +73,11 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
   const [q, setQ] = useState('');
   const dq = useDebounced(q.trim(), 300);
   const summary = useData(!mine && p.visitView ? () => visitsApi.summary({ date }) : null, [date, mine, p.visitView]);
+  const states = useWorkflowStateOptions(() => (p.visitView ? visitsApi.states() : Promise.resolve([])));
+  const statusOptions = useMemo(
+    () => visitStatusOptions(states.length ? states : (summary.data?.byStatus ?? []).map((s) => ({ value: s.status, label: labelOf(s.labels, s.status) }))),
+    [states, summary.data],
+  );
   const list = usePaged(
     p.visitView
       ? (pg) =>
@@ -156,7 +178,7 @@ export function VisitMonitorPage({ mine = false }: { mine?: boolean }) {
             <Select
               value={status}
               onChange={setStatus}
-              options={[{ value: '', label: t('p9.allStatuses') }, ...(summary.data?.byStatus ?? []).map((s) => ({ value: s.status, label: labelOf(s.labels, s.status) }))]}
+              options={[{ value: '', label: t('p9.allStatuses') }, ...statusOptions]}
               aria-label={t('p9.status')}
             />
             <Select

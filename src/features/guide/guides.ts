@@ -190,7 +190,7 @@ const visitGuide = (base: string): Guide => ({
   icon: ClipboardCheck,
   perm: PERMS9.visitView,
   steps: [
-    { key: 'day', screen: 'visits', to: `${base}/visits`, targets: [id('p9-visit-date'), id('p9-visit-summary')], labels: { moved: 'p11.vis.moved' } },
+    { key: 'day', screen: 'visits', to: `${base}/visits`, targets: [id('p9-visit-date'), id('p9-visit-summary')], labels: { moved: 'p11.vis.moved', status: 'p9.status' } },
     { key: 'pick', screen: 'visits', targets: [id('p9-visits')] },
     { key: 'look', screen: 'visits/:id', targets: [id('p9-visit-detail')], labels: { hidden: 'p11.place.hidden' } },
   ],

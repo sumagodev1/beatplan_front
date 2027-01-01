@@ -17600,6 +17600,27 @@ export interface components {
             id?: string;
             name?: string;
         };
+        WidgetTargetItem: {
+            typeCode: string;
+            type: components["schemas"]["TargetTypeInfo"];
+            target: number | null;
+            planned: number | null;
+            actual: number | null;
+            gap: number | null;
+            achievementPct: number | null;
+            /** @enum {string} */
+            reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL" | "NOT_OPEN";
+            /** @enum {boolean} */
+            hiddenPeople?: true;
+            /** @enum {boolean} */
+            closedValueAvailable?: false;
+            /** @enum {string} */
+            plannedReason?: "NO_BASE";
+            /** @enum {string} */
+            direction: "UP" | "DOWN" | "NONE";
+            /** @enum {string} */
+            level?: "GOOD" | "WARN" | "LOW";
+        };
         WidgetTargetAchievement: {
             of: components["schemas"]["WidgetTargetsOf"];
             /** @enum {string} */
@@ -17608,7 +17629,7 @@ export interface components {
             to: string;
             closed: boolean;
             count?: number;
-            items: components["schemas"]["TargetAchievement"][];
+            items: components["schemas"]["WidgetTargetItem"][];
         };
         WidgetTargetTrend: {
             of: components["schemas"]["WidgetTargetsOf"];
@@ -17624,6 +17645,10 @@ export interface components {
                 reason?: "NO_BASE" | "RETENTION" | "BUILDING" | "SCOPE" | "PARTIAL" | "NOT_OPEN";
                 /** @enum {boolean} */
                 hiddenPeople?: true;
+                /** @enum {string} */
+                direction?: "UP" | "DOWN" | "NONE";
+                /** @enum {string} */
+                level?: "GOOD" | "WARN" | "LOW";
             }[];
         };
         WidgetMyPending: {

@@ -12,21 +12,27 @@ export type AchievementRule = { limits: KpiLimits['thresholds']; lowerIsBetter: 
 const LIMITS_UNKNOWN = { good: 100, warn: 75 } as const;
 const ACHIEVEMENT_KPI = 'target_achievement_pct';
 
-/** The colours of an achievement: the limits of the KPI "Target achievement", the direction of the KPI the target is set for. */
-export function achievementRule(kpis: readonly KpiLimits[] | undefined, kpiKey: string | null | undefined): AchievementRule {
-  const achievement = kpis?.find((k) => k.code === ACHIEVEMENT_KPI);
-  return { limits: achievement ? achievement.thresholds : LIMITS_UNKNOWN, lowerIsBetter: !!kpiKey && kpis?.find((k) => k.code === kpiKey)?.direction === 'DOWN' };
-}
 /**
- * At or above `good` green, at or above `warn` amber, else red. Where lower is better 100 % is the most that is allowed,
- * so the limits count from the other side: 75 becomes 125. But above 100 the target is missed, so never green there
- * (the server's `judgeOf`, P11-B220).
+ * The colours of an achievement, by the rule of the server (`judgeOf`, P11-B220): the limits of the KPI "Target
+ * achievement", the direction of the KPI the target is set for. Where lower is better the target is the most that is
+ * allowed: the limits count from the other side of 100 (60 becomes 140; limits saved for that direction stay as they are),
+ * and above 100 it is missed, so never green.
  */
+export function achievementRule(kpis: readonly KpiLimits[] | undefined, kpiKey: string | null | undefined): AchievementRule {
+  const own = kpis?.find((k) => k.code === ACHIEVEMENT_KPI);
+  const limits = own ? own.thresholds : LIMITS_UNKNOWN;
+  const maximum = !!kpiKey && kpis?.find((k) => k.code === kpiKey)?.direction === 'DOWN';
+  const lowerIsBetter = maximum || own?.direction === 'DOWN';
+  if (!limits || own?.direction === 'NONE') return { limits: null, lowerIsBetter };
+  if (!maximum) return { limits, lowerIsBetter };
+  const turned = (x: number) => (own?.direction === 'DOWN' ? x : 200 - x);
+  return { limits: { good: Math.min(100, turned(limits.good)), warn: turned(limits.warn) }, lowerIsBetter };
+}
+/** From `good` on green, from `warn` on amber, else red. */
 export function achievementTone(pct: number, rule: AchievementRule = achievementRule(undefined, null)): Tone {
   if (!rule.limits) return 'neutral';
-  const reached = (limit: number) => (rule.lowerIsBetter ? pct <= 200 - limit : pct >= limit);
-  const kept = !rule.lowerIsBetter || pct <= 100;
-  return kept && reached(rule.limits.good) ? 'green' : reached(rule.limits.warn) ? 'amber' : 'red';
+  const reached = (limit: number) => (rule.lowerIsBetter ? pct <= limit : pct >= limit);
+  return reached(rule.limits.good) ? 'green' : reached(rule.limits.warn) ? 'amber' : 'red';
 }
 
 /** The server's own judgement, where an answer has one (`direction`, `level`, P11-B220); without limits it has no level. */

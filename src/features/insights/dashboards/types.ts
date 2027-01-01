@@ -86,10 +86,8 @@ export type WidgetAlerts = Gen['WidgetAlerts'];
 export type WidgetLiveMap = Gen['WidgetLiveMap'];
 export type WidgetMyBeat = Gen['WidgetMyBeat'];
 export type WidgetMyTarget = Gen['WidgetMyTarget'];
-/** `direction` and `level` (P11-B220) are not in the generated types yet: the server adds them on phase-11-back-target-cards2. */
-type Judged = { direction?: 'UP' | 'DOWN' | 'NONE'; level?: 'GOOD' | 'WARN' | 'LOW' };
-export type WidgetTargetAchievement = Omit<Gen['WidgetTargetAchievement'], 'items'> & { items: (Gen['WidgetTargetAchievement']['items'][number] & Judged)[] };
-export type WidgetTargetTrend = Omit<Gen['WidgetTargetTrend'], 'points'> & { points: (Gen['WidgetTargetTrend']['points'][number] & Judged)[] };
+export type WidgetTargetAchievement = Gen['WidgetTargetAchievement'];
+export type WidgetTargetTrend = Gen['WidgetTargetTrend'];
 export type WidgetMyPending = Gen['WidgetMyPending'];
 export type WidgetMyAttendance = Gen['WidgetMyAttendance'];
 

@@ -24,7 +24,9 @@ import { authzOf, mockVisibleUsers } from '@/features/rbac/mock';
 import { mockFieldRecords } from '@/features/fieldwork/mock';
 import { mockPrimaryNodeOf, mockSubtreeNodeIds, mockTreeNodes } from '@/features/hierarchy/mock';
 import { mockOrgCoreTenant } from '@/features/orgcore/mock';
+import { achievementRule, achievementTone, type KpiLimits } from '@/features/planning/policy';
 import { EXCEPTION_KINDS } from '@/features/planning/schemas';
+import type { Tone } from '@/types';
 import { REPORTING_TREE, TERRITORY_TREE } from '@/features/hierarchy/schemas';
 import { presetDays } from '../period';
 import { PERIOD_PRESETS, type Period } from '../types';
@@ -288,8 +290,10 @@ const CATALOGUE: Record<WidgetKey, Entry> = {
 const TARGET_TYPE_FIELDS: ReadonlySet<string> = new Set(['targetType', 'type', 'types']);
 const targetTypes = (tenantId: string) => mockMasterValues(tenantId, 'target_type').filter((x) => x.active);
 
-type TargetItem = WidgetTargetAchievement['items'][number];
+/** An item of the achievement route: the judgement is added by the card. */
+type TargetItem = Omit<WidgetTargetAchievement['items'][number], 'direction' | 'level'>;
 type TargetAnswer = { periodStart: string; periodEnd: string; subjectName: string | null; frozen: boolean; items: TargetItem[] };
+const TONE_LEVEL: Partial<Record<Tone, 'GOOD' | 'WARN' | 'LOW'>> = { green: 'GOOD', amber: 'WARN', red: 'LOW' };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 /** The item of one type; several owners are added up as the server does (`sumOfTargets`): a mean cannot be added. */
 function together(parts: readonly TargetItem[][], code: string, sum: boolean): TargetItem | null {
@@ -693,6 +697,19 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
     return new Set(all.filter((u) => !f.userId || u.id === f.userId).map((u) => u.id));
   };
 
+  /** Direction and level of a percentage, by the limits of the KPI settings (server: `judged`, P11-B220). */
+  async function judging(req: MockRequest) {
+    const headers = new Headers(req.headers);
+    headers.delete('Idempotency-Key');
+    const res = await server.fetch('/api/v1/kpis?own=true', { headers });
+    const list = res.ok ? ((await res.json()) as { data: { items: KpiLimits[] } }).data.items : undefined;
+    return (pct: number | null, kpiKey: string | null) => {
+      const rule = achievementRule(list, kpiKey);
+      const level = pct === null ? undefined : TONE_LEVEL[achievementTone(pct, rule)];
+      return { direction: rule.lowerIsBetter ? ('DOWN' as const) : ('UP' as const), ...(level ? { level } : {}) };
+    };
+  }
+
   /** Whose targets a card shows and their items: one node or person, else the sum of the chosen people (P11-B217). */
   async function targetsOf(req: MockRequest, v: Viewer, t: MTemplate, w: TemplateWidget, f: Partial<Record<DashboardFilter, string>>, periodKind: 'WEEK' | 'MONTH', date: string) {
     const ask = async (who: Record<string, string>) => {
@@ -886,6 +903,7 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
         const active = targetTypes(v.tenantId).map((x) => x.code);
         const codes = own.length ? own.filter((c) => active.includes(c)) : active;
         const r = await targetsOf(req, v, t, w, f, kind, last);
+        const judged = await judging(req);
         return {
           of: r.of,
           periodKind: kind,
@@ -893,13 +911,17 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
           to: r.to,
           closed: r.closed,
           ...(r.sum ? { count: r.parts.filter((p) => p.some((i) => codes.includes(i.typeCode))).length } : {}),
-          items: codes.flatMap((code) => together(r.parts, code, r.sum) ?? []),
+          items: codes.flatMap((code) => {
+            const x = together(r.parts, code, r.sum);
+            return x ? [{ ...x, ...judged(x.achievementPct, x.type.kpiKey) }] : [];
+          }),
         };
       }
       case 'target_trend': {
         const types = targetTypes(v.tenantId);
         const m = types.find((x) => x.code === w.config.type) ?? types[0];
         const points: unknown[] = [];
+        const judged = await judging(req);
         let found: TargetItem['type'] | undefined;
         let about: { of: unknown; type: unknown } = { of: { kind: 'ORG' }, type: null };
         const [y, month] = today.split('-').map(Number) as [number, number];
@@ -910,7 +932,7 @@ export function installDashboardsMock(server: MockServer, auth: { tenantCaller(r
           about = { of: r.of, type: x?.type ?? found ?? { code: m.code, labels: m.labels, unit: m.metadata?.unit ?? 'COUNT', aggregation: m.metadata?.aggregation ?? 'SUM', kpiKey: m.metadata?.kpiKey ?? null } };
           found = x?.type ?? found;
           const values = { target: x?.target ?? null, actual: x?.actual ?? null, gap: x?.gap ?? null, achievementPct: x?.achievementPct ?? null };
-          points.push({ from: first, to: r.to, ...values, ...(x ? (x.reason ? { reason: x.reason } : {}) : { reason: 'NO_BASE' }) });
+          points.push({ from: first, to: r.to, ...values, ...(x ? { ...(x.reason ? { reason: x.reason } : {}), ...judged(x.achievementPct, x.type.kpiKey) } : { reason: 'NO_BASE' }) });
         }
         return { ...about, points };
       }

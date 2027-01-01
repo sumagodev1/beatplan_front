@@ -76,6 +76,20 @@ describe('policy (code review H1 / M9)', () => {
     ];
     expect(tones([40, 100, 100.01, 125, 126], achievementRule(kpis, 'missed_visits'))).toEqual(['green', 'green', 'amber', 'amber', 'red']);
   });
+  it('the same numbers as the server (P11-B220, judgeOf): an allowed maximum is green up to 100 whatever the limit, never above', () => {
+    const rule = (direction: 'UP' | 'DOWN' | 'NONE', good: number, warn: number, type: 'DOWN' | 'UP' = 'DOWN') =>
+      achievementRule([{ code: 'target_achievement_pct', direction, thresholds: { good, warn } }, { code: 'x', direction: type, thresholds: null }], 'x');
+    const at = [100, 100.01, 120, 140, 140.01];
+    expect(tones(at, rule('UP', 80, 60))).toEqual(['green', 'amber', 'amber', 'amber', 'red']);
+    expect(tones([90, 90.01, 130, 130.01], rule('UP', 110, 70))).toEqual(['green', 'amber', 'amber', 'red']);
+    // limits the organization saved for "lower is better" are taken as they are, also never green above 100
+    expect(tones(at, rule('DOWN', 120, 140))).toEqual(['green', 'amber', 'amber', 'amber', 'red']);
+    expect(tones([80, 80.01, 101], rule('DOWN', 80, 100))).toEqual(['green', 'amber', 'red']);
+    // nobody is judged
+    expect(tones(at, rule('NONE', 80, 60))).toEqual(Array(5).fill('neutral'));
+    // a target to be reached: as before
+    expect(tones([80, 79.99, 60, 59.99], rule('UP', 80, 60, 'UP'))).toEqual(['green', 'amber', 'amber', 'red']);
+  });
   it('only new and live item states are load; DONE / CANCELLED categories are finished', () => {
     expect(countsAsLoad(null)).toBe(true);
     expect(['PLANNED', 'EXECUTED', 'MISSED', 'PENDING'].every(countsAsLoad)).toBe(true);

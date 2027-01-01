@@ -134,6 +134,7 @@ describe('dashboards mock (B5 shapes)', () => {
     expect(whole.data.items.map((x) => x.typeCode)).toEqual(expect.arrayContaining(['SALES', 'COVERAGE']));
     expect(whole.data.count).toBeUndefined();
     for (const x of whole.data.items) if (x.achievementPct === null) expect(x.reason).toBeTruthy();
+    expect(whole.data.items.find((x) => x.typeCode === 'SALES')).toMatchObject({ achievementPct: 0, direction: 'UP', level: 'LOW' });
     // a person without a target has no line, never a 0
     const one = await api.data(id, { period: { preset: 'THIS_MONTH' }, userId: employee });
     expect(one.data).toMatchObject({ of: { kind: 'USER', id: employee }, items: [] });

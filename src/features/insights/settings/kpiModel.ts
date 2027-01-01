@@ -321,6 +321,8 @@ function formulaCore(f: KpiFormula | null, unit: string, name: MeasureNames, kpi
         .join(', '),
     });
   if (f.kind === 'SUM') return f.scale !== 1 ? t('insights.kpi.words.scaled', { text: grouped(f.numerator, name), n: num(f.scale) }) : sumWords(f.numerator, name);
+  // the gap (target − actual) is a difference: there is nothing it is compared with
+  if (f.kind === 'TARGET' && !Object.keys(f.denominator ?? {}).length) return sumWords(f.numerator, name);
   const top = grouped(f.numerator, name);
   const bottom = grouped(f.denominator, name);
   const key: MessageKey = f.kind === 'TARGET' ? 'insights.kpi.words.target' : unit === 'PERCENT' ? 'insights.kpi.words.percent' : 'insights.kpi.words.ratio';

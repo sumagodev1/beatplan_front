@@ -77,11 +77,11 @@ const periodNotAllowed = (e: unknown) =>
 
 export function ReportPage({ code, backTo, backLabel, exportsPath, api = reportsApi, fetchOptions = insightsApi.filterOptions, viewsApi = builderApi }: ReportPageProps) {
   const def = useAsync(() => api.definition(code), [code]);
-  const crumbs = [{ label: backLabel, to: backTo }, { label: def.data?.title ?? code }];
+  const crumbs = [{ label: backLabel, to: backTo }, { label: def.data?.title ?? t(isCode(def.error, 'NOT_FOUND') ? 'insights.reports.notFoundTitle' : 'insights.reports.title') }];
   if (isCode(def.error, 'NOT_FOUND'))
     return (
       <>
-        <PageHeader title={code} breadcrumbs={crumbs} icon={FileBarChart} />
+        <PageHeader title={t('insights.reports.notFoundTitle')} breadcrumbs={crumbs} icon={FileBarChart} />
         <EmptyState
           icon={FileQuestion}
           title={t('insights.reports.notFound')}
@@ -96,7 +96,7 @@ export function ReportPage({ code, backTo, backLabel, exportsPath, api = reports
     );
   return (
     <>
-      <PageHeader title={def.data?.title ?? code} description={def.data?.description ?? undefined} breadcrumbs={crumbs} icon={FileBarChart} badge={<Badge>{code}</Badge>} />
+      <PageHeader title={def.data?.title ?? t('insights.reports.title')} description={def.data?.description ?? undefined} breadcrumbs={crumbs} icon={FileBarChart} badge={<Badge>{code}</Badge>} />
       <InsightAnswer loading={def.loading && !def.data} error={def.error} onRetry={def.reload} skeleton={<div className="h-64 animate-pulse rounded-2xl bg-mint" aria-hidden />}>
         {def.data && <ReportRun key={def.data.code} def={def.data} api={api} fetchOptions={fetchOptions} backTo={backTo} exportsPath={exportsPath} viewsApi={viewsApi} />}
       </InsightAnswer>

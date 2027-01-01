@@ -35,6 +35,13 @@ const row = (over: Partial<KpiDefinition> = {}): KpiDefinition => ({
 const names: KpiNames = { measure: name, kpi, targetType: (c) => `T:${c}`, date: (d) => `D:${d}` };
 
 describe('formula words', () => {
+  it('says the gap to a target as a difference: nothing it is compared with', () => {
+    const gap = { kind: 'TARGET', numerator: { target: 1, actual: -1 }, scale: 1 } as const;
+    expect(formulaWords(gap, 'COUNT', name, kpi)).toBe(`${name('target')} − ${name('actual')}`);
+    const share = { ...gap, numerator: { actual: 1 }, denominator: { target: 1 }, scale: 100 };
+    expect(formulaWords(share, 'PERCENT', name, kpi)).toBe(`${name('actual')} compared with ${name('target')}`);
+  });
+
   it('reads sums, shares, mixes and scales without formula language', () => {
     expect(formulaWords({ kind: 'SUM', numerator: { completed_visits: 1, missed_visits: -1, planned_visits: 2 }, scale: 1 }, 'COUNT', name, kpi)).toMatch(/^.+ − .+ \+ 2 × .+$/);
     expect(formulaWords({ kind: 'RATIO', numerator: { completed_visits: 1 }, denominator: { planned_visits: 1 }, scale: 100 }, 'PERCENT', name, kpi)).toContain('as a share of');

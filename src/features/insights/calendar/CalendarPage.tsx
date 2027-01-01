@@ -69,6 +69,8 @@ const offText = (o: CalendarAnswer['days'][number]['off'][number]) =>
   [o.kind === 'HOLIDAY' ? (o.name ?? t('insights.cal.holiday')) : t('insights.cal.weeklyOff'), o.half && t('insights.cal.half'), o.optional && t('insights.cal.optional')].filter(Boolean).join(' · ');
 
 /** Why a count is missing: the server's reason; without one "not available", never a guess. */
+const leaveLater = (date: string, today: string, cells: readonly CalendarCell[]) => date > today && cells.some((c) => c.layer === 'leave' && c.count === null && c.reason === 'NO_BASE');
+const leaveLaterText = () => t('insights.cal.leaveLater', { page: t('p9.nav.leave') });
 const whyNone = (reason: string | null | undefined) => (reason ? reasonText({ reason }) : t('insights.notAvailable'));
 
 /** "moved on" (planned) and "missed" (pending) of a count, when there are any. */
@@ -320,6 +322,8 @@ function CalendarNotes({ answer: a }: { answer: CalendarAnswer }) {
   if (a.mixed) notes.push({ key: 'mixed', text: t('insights.cal.mixed', { name: a.subject.name }), warn: true });
   if (a.omitted.length) notes.push({ key: 'omitted', text: t('insights.cal.omitted', { list: formatList(a.omitted.map((o) => `${layerLabel(o.layer)} (${omitLabel(o.reason)})`)) }) });
   if (a.hiddenPeople) notes.push({ key: 'hidden', text: t('insights.cal.hiddenPeople') });
+  // leave is a figure, so a later day has none, also when the leave is approved (P11-B9-1)
+  if (a.days.some((d) => leaveLater(d.date, a.today, d.cells))) notes.push({ key: 'leave-later', text: leaveLaterText() });
   return (
     <ul className="mb-3 space-y-1" data-testid="cal-notes">
       {notes.map((n) => (
@@ -362,7 +366,7 @@ function DayPanel({ answer: a, date, paths }: { answer: CalendarAnswer; date: st
                 </p>
               ))}
               {c.count === null ? (
-                <p className="text-xs text-ink-3">{whyNone(c.reason)}</p>
+                <p className="text-xs text-ink-3">{leaveLater(date, a.today, [c]) ? leaveLaterText() : whyNone(c.reason)}</p>
               ) : person ? (
                 <ItemList cell={c} paths={paths} />
               ) : (

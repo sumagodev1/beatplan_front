@@ -43,6 +43,10 @@ const VISIT_STATES: Record<string, { labels: Labels; category: string }> = {
   MISSED: { labels: L('Missed', 'छूटा', 'चुकले'), category: 'CANCELLED' },
   CANCELLED: { labels: L('Cancelled', 'रद्द', 'रद्द'), category: 'CANCELLED' },
 };
+/** States that only an older version of the visit workflow has (P11-C78); no sample visit is in one, tests put one there. */
+const OLDER_VISIT_STATES: typeof VISIT_STATES = {
+  FINISHED: { labels: L('Completed', 'पूर्ण', 'पूर्ण'), category: 'DONE' },
+};
 const TASK_STATES: Record<string, { labels: Labels; category: string }> = {
   OPEN: { labels: L('Open', 'खुला', 'उघडे'), category: 'OPEN' },
   ACCEPTED: { labels: L('Accepted', 'स्वीकार', 'स्वीकारले'), category: 'OPEN' },
@@ -1638,6 +1642,11 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
     seed(c.tenantId, t);
     return { tenantId: c.tenantId, userId: c.userId, t, perms: new Set(authzOf(c.tenantId, c.userId).permissions), name: userName(c.tenantId, c.userId) };
   };
+  /** P11-C82: work of somebody else is refused before anything is looked at. */
+  const ownPerson = (req: MockRequest, c: Caller) => {
+    const claimed = (req.body as { forUserId?: unknown } | null)?.forUserId;
+    if (typeof claimed === 'string' && claimed !== c.userId) throw err('PERSON_MISMATCH', 'This work belongs to another person. Nothing was stored.', 409);
+  };
   const need = (req: MockRequest, module: Module | null, ...sets: Perm9[]): Caller => {
     const c = caller(req, module);
     const keys = sets.flatMap((s) => PERMS9[s]);
@@ -2137,6 +2146,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   });
   server.on('POST', '/files/presign-upload', (req) => {
     const c = caller(req, null);
+    ownPerson(req, c);
     const b = body(req);
     const purpose = MOCK_FILE_PURPOSES.find((p) => p.key === b.purpose);
     if (!purpose || purpose.systemOnly) throw invalid('purpose', 'Not allowed', 'NOT_ALLOWED');
@@ -2469,6 +2479,9 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   });
   server.on('GET', '/admin/attendance/corrections', (req) => {
     const c = need(req, 'attendance', 'corrList', 'corrRequest');
+    // P11-B212: with att.correction.request alone only the own requests, and the id of anybody else is refused
+    const other = qp(req, 'userId');
+    if (!has(c, 'corrList') && other && other !== c.userId) throw err('FORBIDDEN', 'You do not have access to this function', 403, { permission: PERMS9.corrList[0], anyOf: PERMS9.corrList });
     const ok = has(c, 'corrList') ? inScope(c, 'corrList') : (id: string) => id === c.userId;
     const f = (k: string) => qp(req, k);
     const rows = c.t.corrections
@@ -3334,7 +3347,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
       | undefined) ?? {};
   const visitRow = (c: Caller, v: MVisit) => {
     const cu = customerOf(c.tenantId, v.customerId);
-    const st = VISIT_STATES[v.status] ?? { labels: { en: v.status }, category: 'OPEN' };
+    const st = VISIT_STATES[v.status] ?? OLDER_VISIT_STATES[v.status] ?? { labels: { en: v.status }, category: 'OPEN' };
     const plan = planCarries(c.tenantId);
     const item = v.planItemId ? plan.items?.find((i) => i.id === v.planItemId) : undefined;
     return {
@@ -3404,16 +3417,21 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   });
   /** §11.12: the published visit workflow's states (workflow order). */
   server.on('GET', '/admin/visits/states', (req) => {
-    need(req, 'visits', 'visitView');
-    const codes = Object.keys(VISIT_STATES);
-    return codes.map((code, i) => ({
+    const c = need(req, 'visits', 'visitView');
+    const view = (code: string, s: { labels: Labels; category: string }, initial: boolean) => ({
       code,
-      category: VISIT_STATES[code].category,
-      labels: VISIT_STATES[code].labels,
+      category: s.category,
+      labels: s.labels,
       color: null,
-      initial: i === 0,
-      terminal: ['DONE', 'CANCELLED'].includes(VISIT_STATES[code].category),
-    }));
+      initial,
+      terminal: ['DONE', 'CANCELLED'].includes(s.category),
+    });
+    // P11-C78: then the states of older versions that visits still have; only the published one says where a visit begins
+    const used = new Set(visitsInScope(c, req).map((v) => v.status));
+    return [
+      ...Object.entries(VISIT_STATES).map(([code, s], i) => view(code, s, i === 0)),
+      ...Object.entries(OLDER_VISIT_STATES).flatMap(([code, s]) => (used.has(code) ? [view(code, s, false)] : [])),
+    ];
   });
   server.on('GET', '/admin/visits/summary', (req) => {
     const c = need(req, 'visits', 'visitView');
@@ -3818,6 +3836,7 @@ export function installFieldworkMock(server: MockServer, auth: FieldworkMockAuth
   });
   server.on('POST', '/admin/tasks/:id/comments', (req) => {
     const c = need(req, 'tasks', 'taskView', 'taskCreate', 'taskExecute');
+    ownPerson(req, c);
     const x = taskOf(c, req.params.id);
     const text = str(body(req).body);
     if (!text) throw invalid('body', 'Required');

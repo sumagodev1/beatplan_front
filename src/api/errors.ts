@@ -51,6 +51,8 @@ export const ERROR_CODES = [
   'REPORT_TIMEOUT',
   // Phase 11 (§13.B7b): the days of a report are still being prepared (503, retryable): a file waits for them
   'REPORT_BUILDING',
+  // Phase 11 (P11-C82, 409): `forUserId` names somebody other than the person signed in now; nothing was stored
+  'PERSON_MISMATCH',
 ] as const;
 
 export type KnownErrorCode = (typeof ERROR_CODES)[number];

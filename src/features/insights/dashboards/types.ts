@@ -15,7 +15,7 @@ export const WIDGET_SIZES = ['S', 'M', 'L', 'FULL'] as const;
 export type WidgetSize = (typeof WIDGET_SIZES)[number];
 export const DASHBOARD_SURFACES = ['WEB', 'MOBILE', 'BOTH'] as const;
 export type DashboardSurface = (typeof DASHBOARD_SURFACES)[number];
-/** `target_achievement` and `target_trend` come with B4b; until then no layout contains them. */
+/** `target_achievement` and `target_trend` have no card here yet: the title stands with "unknown card" (GAPS, P11-B217). */
 export const WIDGETS = [
   'kpi_row',
   'org_counts',
@@ -68,7 +68,7 @@ export type DashboardChoiceRequest = Gen['DashboardChoiceRequest'];
 export type WidgetDataRequest = Omit<Gen['WidgetDataRequest'], 'page'> & { page?: number };
 /** POST /dashboards/widgets/:id/data: `widget` says which shape `data` has. */
 export type WidgetData = Gen['WidgetData'];
-/** A widget the server answers data for (target_achievement and target_trend come with B4b). */
+/** A widget the server answers data for (target_achievement and target_trend: not in the generated types yet, GAPS, P11-B217). */
 export type DataWidget = WidgetData['widget'];
 /** The shape of `data` of one widget. */
 export type WidgetDataOf<W extends DataWidget> = Extract<WidgetData, { widget: W }>['data'];

@@ -29,6 +29,7 @@ import { applyLogic, buildContextData, checkLogic, checkSchema, clean, defaults,
 
 type Values = Record<string, unknown>;
 import { csvObjects, toCsv } from './csv';
+import { wordOf } from '@/lib/terminology';
 import { MASTER_SEED, TERM_CATALOGUE, WORKFLOW_SEED, WS_TERM_KEYS } from './seed';
 import { withP7Masters } from '@/features/orgcore/seed';
 import { AUTO_NUMBER_PREFIX_RE, autoNumberPeriod, breakingChanges, CODE_RE, formatAutoNumber, CORE_TARGETS, definitionIssues, diffSchemas, ENTITY_KEY_RE, entityPermission, FORM_KEY_RE, fromCsvCell, GENERATED_ACTIONS, generatedChannel, recordTitle, SCALAR_TYPES, searchText, toCsvCell, uniqueNorm, workflowDiff, workflowIssues, initialStateOf, type Problem } from './rules';
@@ -667,11 +668,13 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
     const vals = liveValues(t, l.key);
     return { id: l.id, key: l.key, labels: l.labels, description: l.description, isSystem: l.isSystem, allowCustom: l.allowCustom, parentListKey: l.parentListKey, sortOrder: l.sortOrder, valueCount: vals.length, activeValueCount: vals.filter((v) => v.active).length, version: l.version, updatedAt: l.updatedAt };
   };
+  /** Every language in the server's order (`wordsOf` of the backend, P11-B225). */
+  const wordsOf = (own: Partial<Labels> | null, platform: Partial<Labels>, key: string) => ({ en: wordOf(own, platform, 'en', key), hi: wordOf(own, platform, 'hi', key), mr: wordOf(own, platform, 'mr', key) });
   const termView = (t: TStudio) => ({
     version: t.terms.version,
     terms: TERM_CATALOGUE.map((x) => {
       const o = t.terms.overrides[x.key] ?? null;
-      return { key: x.key, group: x.group, defaultLabels: x.labels, labels: o, effective: { en: o?.en ?? x.labels.en, hi: o?.hi ?? x.labels.hi, mr: o?.mr ?? x.labels.mr } };
+      return { key: x.key, group: x.group, defaultLabels: x.labels, labels: o, effective: wordsOf(o, x.labels, x.key) };
     }),
   });
   const partialLabels = (v: unknown): Partial<Labels> => {
@@ -1563,10 +1566,8 @@ export function installStudioMock(server: MockServer, auth: StudioMockAuth, opti
       const terms: Record<string, string> = {};
       const labels: Record<string, Partial<Labels>> = {};
       for (const x of view.terms) {
-        const o = x.labels ?? {};
-        const d = x.defaultLabels as Partial<Labels>;
-        terms[x.key] = o[lang] || d[lang] || o.en || d.en || x.key;
-        labels[x.key] = Object.fromEntries((['en', 'hi', 'mr'] as const).map((l) => [l, o[l] || d[l] || o.en || d.en || x.key]));
+        terms[x.key] = x.effective[lang];
+        labels[x.key] = x.effective;
       }
       return { language: lang, fallbackLanguage: 'en', version: view.version, configVersion: c.t.configVersion, terms, labels };
     })

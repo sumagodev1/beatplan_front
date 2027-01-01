@@ -30,6 +30,7 @@ const SCREEN_FILES: Record<string, string[]> = {
   users: ['portals/sa/Users'],
   banners: ['portals/sa/Banners'],
   // the same address in two portals: settings of an organization, and the platform's map keys
+  'studio/terminology': ['features/studio/Terminology'],
   settings: ['portals/org/Settings', 'features/orgcore/SettingsTabs', 'features/maps/MapSettings'],
   employees: ['features/orgcore/Employees'],
   'employees/:employeeId': [],

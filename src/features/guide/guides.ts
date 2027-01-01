@@ -44,6 +44,7 @@ import { CALENDAR_LAYER_KEYS, MAP_LAYER_KEYS } from '@/features/insights/calenda
 import { PERMS9 } from '@/features/fieldwork/perms';
 import { PERMS7 } from '@/features/orgcore/perms';
 import { PERMS8 } from '@/features/planning/perms';
+import { PERMS as TERMS } from '@/features/studio/perms';
 
 export type GuidePortal = Exclude<PortalKey, 'MOBILE'>;
 
@@ -215,6 +216,7 @@ const ORG_GUIDES: readonly Guide[] = [
       { key: 'numbering', screen: 'settings', to: '/org/settings?tab=planning', targets: [id('p7-idgen-employeeId')], labels: { save: 'p7.save' } },
       { key: 'calendar', screen: 'settings', to: '/org/settings?tab=calendar', targets: [id('p7-cal-add')], perm: PERMS7.calendarManage },
       { key: 'modules', screen: 'settings', to: '/org/settings?tab=modules', targets: [tab('modules')], perm: PERMS7.moduleManage },
+      { key: 'words', screen: 'studio/terminology', to: '/org/studio/terminology', targets: ['[data-testid^="tm-group-"]'], perm: TERMS.terminologyManage, labels: { save: 'st.save' } },
     ],
   },
   {

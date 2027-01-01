@@ -1,6 +1,6 @@
 /**
  * Organization → Terminology (PHASE6_CONTRACT §1, §11.2; F.3.6): the platform term catalogue with the organization's
- * own words per language. PUT replaces the whole override set (a term left empty goes back to the default), under the
+ * own words per language. The grey text of an empty field is the word the screens show (`wordOf`), never saved. PUT replaces the whole override set (a term left empty goes back to the default), under the
  * terminology version, with an audit reason.
  */
 import { useMemo, useState } from 'react';
@@ -12,6 +12,7 @@ import { toast } from '@/store/toast';
 import { terminologyApi } from './api';
 import { refreshTerminology } from './terminologySync';
 import { tenantAuth } from '@/auth';
+import { wordOf } from '@/lib/terminology';
 import { invalidateStudio, labelOf, useStudioCached, useStudioPerms } from './hooks';
 import { Gate } from './ui';
 import type { Term } from './schemas';
@@ -108,7 +109,7 @@ export function TerminologyWorkspace() {
                               lang={l}
                               value={d[l]}
                               maxLength={120}
-                              placeholder={term.defaultLabels[l] ?? term.defaultLabels.en}
+                              placeholder={wordOf(d, term.defaultLabels, l, term.key)}
                               disabled={!perms.terminologyManage}
                               aria-label={`${def} · ${t(`st.labels.${l}` as MessageKey)}`}
                               onChange={(e) => set(term.key, l, e.target.value)}

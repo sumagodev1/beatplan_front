@@ -95,6 +95,27 @@ describe('§11.9.2 /me/terminology', () => {
     expect(after.terms.customer).toBe('क्लिनिक');
     expect(after.labels?.customer?.en).toBe('Clinic');
   });
+
+  it("P11-B225: the organization's own word wins, also one typed only in English; what is stored stays as typed", async () => {
+    caller = { tenantId: 'ten_nova', userId: admin };
+    const words = async (lang: string) => meTerminologySchema.parse((await api.get('/me/terminology', { query: { lang } })).data);
+    const stored = async () => terminologySchema.parse((await api.get('/admin/terminology')).data);
+    const put = async (terms: unknown) => api.put('/admin/terminology', { terms, version: (await stored()).version, reason: R });
+    await put({ customer: { en: 'Clinic' }, visit: { mr: 'फेरी' } });
+    const term = (await stored()).terms.find((x) => x.key === 'customer')!;
+    expect(term.labels).toEqual({ en: 'Clinic' });
+    expect(term.effective).toEqual({ en: 'Clinic', hi: 'Clinic', mr: 'Clinic' });
+    const visit = (await stored()).terms.find((x) => x.key === 'visit')!;
+    expect(visit.effective).toEqual({ ...visit.defaultLabels, mr: 'फेरी' });
+    for (const lang of ['hi', 'mr']) {
+      const mine = await words(lang);
+      expect(mine.terms.customer).toBe('Clinic');
+      expect(mine.labels?.customer).toEqual({ en: 'Clinic', hi: 'Clinic', mr: 'Clinic' });
+    }
+    expect((await words('hi')).terms.visit).toBe(visit.defaultLabels.hi);
+    await put({});
+    expect((await words('hi')).terms.customer).toBe(term.defaultLabels.hi);
+  });
 });
 
 describe('§11.9.3 auto-numbering', () => {

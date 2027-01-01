@@ -20,7 +20,7 @@ export const enGuide = {
   'guide.card.keys': 'Press F6 to move between the guide and the highlighted part. Press Escape inside the guide to close it.',
 
   'guide.orgSetup.title': 'Set up your organization',
-  'guide.orgSetup.about': 'Profile, working days, planning rules, numbering, calendars and modules.',
+  'guide.orgSetup.about': 'Profile, working days, planning rules, numbering, calendars, modules and your own words.',
   'guide.orgSetup.profile.title': 'Start with the profile',
   'guide.orgSetup.profile.body': 'Check the name, address and contact details of your organization on this tab.',
   'guide.orgSetup.formats.title': 'Time zone, currency and date format',
@@ -37,6 +37,8 @@ export const enGuide = {
   'guide.orgSetup.calendar.body': 'Add a calendar here for each group with its own weekly offs or shifts. Holidays are on this tab too. Give people who work at night a shift that goes over midnight. With a day shift, a check-in just before the automatic check-out time is closed at that time, and nothing after it is recorded.',
   'guide.orgSetup.modules.title': 'Modules',
   'guide.orgSetup.modules.body': 'Switch on what your organization uses. A module that is off disappears from the menu.',
+  'guide.orgSetup.words.title': 'Your own words',
+  'guide.orgSetup.words.body': 'Write what your organization calls things. A word you write only in English is used in Hindi and Marathi too. The grey text in an empty field is the word people see now. Press “{save}” and give a reason.',
 
   'guide.employee.title': 'Add a new {employee}',
   'guide.employee.about': 'Create the person, choose their roles and their {territory}.',

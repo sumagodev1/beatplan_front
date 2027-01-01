@@ -136,7 +136,7 @@ describe('terminology mock (§1)', () => {
     expect(await fail(api.put('/admin/terminology', { terms: { nope: { en: 'x' } }, version: t0.version, reason: R }))).toMatchObject({ code: 'VALIDATION_FAILED' });
     const t1 = terminologySchema.parse((await api.put('/admin/terminology', { terms: { customer: { en: 'Doctor', hi: 'डॉक्टर' } }, version: t0.version, reason: R })).data);
     expect(t1.version).toBe(t0.version + 1);
-    expect(t1.terms.find((x) => x.key === 'customer')).toMatchObject({ labels: { en: 'Doctor', hi: 'डॉक्टर' }, effective: { en: 'Doctor', hi: 'डॉक्टर', mr: 'ग्राहक' } });
+    expect(t1.terms.find((x) => x.key === 'customer')).toMatchObject({ labels: { en: 'Doctor', hi: 'डॉक्टर' }, effective: { en: 'Doctor', hi: 'डॉक्टर', mr: 'Doctor' } });
     expect(await fail(api.put('/admin/terminology', { terms: {}, version: t0.version, reason: R }))).toMatchObject({ code: 'CONFLICT', details: { reason: 'VERSION_CONFLICT' } });
     const t2 = terminologySchema.parse((await api.put('/admin/terminology', { terms: {}, version: t1.version, reason: R })).data);
     expect(t2.terms.find((x) => x.key === 'customer')!.labels).toBeNull();

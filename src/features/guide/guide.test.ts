@@ -221,10 +221,11 @@ describe('where a step belongs', () => {
   it('goes on by itself only when the next record opened', () => {
     const beat = GUIDES.ORG.find((g) => g.id === 'beat')!.steps;
     const save = beat.findIndex((s) => s.key === 'save');
-    expect(movesOn(beat[save], beat[save + 1], 'beats/:beatId')).toBe(true);
-    expect(movesOn(beat[save], beat[save + 1], 'beats')).toBe(false);
-    expect(movesOn(beat[0], beat[1], 'beats')).toBe(false);
-    expect(movesOn(beat[save], undefined, 'beats')).toBe(false);
+    expect(movesOn(beat[save], beat[save + 1], 'beats/:beatId', true)).toBe(true);
+    expect(movesOn(beat[save], beat[save + 1], 'beats/:beatId', false)).toBe(false);
+    expect(movesOn(beat[save], beat[save + 1], 'beats', true)).toBe(false);
+    expect(movesOn(beat[0], beat[1], 'beats', true)).toBe(false);
+    expect(movesOn(beat[save], undefined, 'beats', true)).toBe(false);
   });
 
   it('follows a form with its own steps forward, back and to an edited part', () => {

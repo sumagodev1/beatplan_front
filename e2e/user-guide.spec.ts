@@ -499,6 +499,18 @@ test('report: the click on a report moves the guide on, then filters, columns, l
 test('builder: choose data and a column, look at the result, save and export', async ({ page }) => {
   await start(page, 'builder');
   await atStep(page, 'data', id('builder-data'));
+test('report, started on a report that is already open: first the list, then the filters (design review M2)', async ({ page }) => {
+  await actAs(page, 'ORG');
+  await page.goto('/org/reports/view/RPT-01');
+  await expectScreenReady(page);
+  await page.getByTestId('guide-button').click();
+  await page.getByTestId('guide-start-report').click();
+  await expect(page).toHaveURL(/\/org\/reports$/);
+  await atStep(page, 'pick', id('reports-catalogue'));
+  await page.getByTestId('reports-catalogue').getByRole('link').first().click();
+  await atStep(page, 'filters', id('report-filters'));
+});
+
   await page.getByTestId('builder-data').selectOption('customer');
   await next(page);
   await atStep(page, 'columns', id('builder-add-column'));

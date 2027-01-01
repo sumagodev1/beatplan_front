@@ -185,6 +185,19 @@ describe('token refresh', () => {
     }
   });
 
+  it('CHANNEL_NOT_ALLOWED ends the session only when the account may not use the web; one refused function does not', async () => {
+    const answer = async (details: Record<string, unknown>) => {
+      const onAuthFailure = vi.fn();
+      const body = { success: false, error: { code: 'CHANNEL_NOT_ALLOWED', message: 'x', details, retryable: false } };
+      const { fetch } = mockFetch(jsonResponse(403, body));
+      await expect(client(fetch, { auth: { getAccessToken: () => 'x', refresh: vi.fn(), onAuthFailure } }).get('/me/attendance')).rejects.toMatchObject({ code: 'CHANNEL_NOT_ALLOWED' });
+      return onAuthFailure.mock.calls.length;
+    };
+    expect(await answer({ channel: 'WEB', allowed: ['MOBILE'] })).toBe(1);
+    expect(await answer({ permission: 'att.record.mark', channel: 'WEB' })).toBe(0);
+    expect(await answer({ channel: 'WEB', required: 'MOBILE' })).toBe(0);
+  });
+
   it('never refreshes on INVALID_CREDENTIALS or other non-session 401s', async () => {
     const refresh = vi.fn();
     const onAuthFailure = vi.fn();

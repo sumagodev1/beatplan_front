@@ -34,6 +34,16 @@ const REFRESHABLE: readonly string[] = ['UNAUTHENTICATED', 'TOKEN_EXPIRED'];
 /** Codes on a session-carrying call that mean the session is gone. */
 export const SESSION_ENDING_CODES: readonly string[] = ['UNAUTHENTICATED', 'TOKEN_EXPIRED', 'DEVICE_REVOKED', 'CHANNEL_NOT_ALLOWED', 'ACCOUNT_INACTIVE'];
 
+/**
+ * The session is gone. CHANNEL_NOT_ALLOWED says two things: the account may not use this channel (the session ends), or
+ * one function is for the other channel only (`details.permission` or `details.required`): then only that is refused.
+ */
+export function endsSession(err: ApiError): boolean {
+  if (!SESSION_ENDING_CODES.includes(err.code)) return false;
+  const d = err.details as { permission?: unknown; required?: unknown } | null | undefined;
+  return !(err.code === 'CHANNEL_NOT_ALLOWED' && (d?.permission || d?.required));
+}
+
 function normalizeRefresh(r: RefreshResult | string | null): RefreshResult {
   if (typeof r === 'string') return { ok: true, token: r };
   if (r === null) return { ok: false, definitive: true };
@@ -271,7 +281,7 @@ export class HttpClient {
           this.opts.auth.onAuthFailure?.(err);
           throw err;
         }
-        if (!options.anonymous && SESSION_ENDING_CODES.includes(err.code)) this.opts.auth?.onAuthFailure?.(err);
+        if (!options.anonymous && endsSession(err)) this.opts.auth?.onAuthFailure?.(err);
         const delay = attempt < maxRetries && !options.signal?.aborted ? this.retryDelay(method, err, attempt, Boolean(explicitKey) || carriesOperationId(options.body)) : null;
         if (delay !== null) {
           if (mayHaveBeenSaved(err)) earlierUnclear = true;

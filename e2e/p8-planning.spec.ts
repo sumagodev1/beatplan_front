@@ -189,9 +189,21 @@ test('exceptions: an action is previewed before it runs', async ({ page }) => {
   if (await carry.count()) {
     await carry.click();
     await expect(page.getByTestId('p8-exc-action')).toBeVisible();
-    await page.getByTestId('p8-exc-preview').click();
-    await expect(page.getByTestId('p8-exc-impact')).toBeVisible();
-    await expect(page.getByTestId('p8-exc-impact-carry')).toBeVisible();
+    const preview = async () => {
+      await page.getByTestId('p8-exc-preview').click();
+      await expect(page.getByTestId('p8-exc-impact-carry')).toBeVisible();
+    };
+    await preview();
+    // the sample plans move with today: on some days the outlet is planned on the suggested day already, which the
+    // server refuses. Then a later day without it is taken, as the warning tells a person to.
+    const date = page.getByTestId('p8-exc-action').locator('input[type=date]');
+    for (let i = 0; i < 10 && (await page.getByTestId('p8-exc-impact-duplicate').count()); i++) {
+      const next = new Date(`${await date.inputValue()}T00:00:00Z`);
+      next.setUTCDate(next.getUTCDate() + 1);
+      await date.fill(next.toISOString().slice(0, 10));
+      await preview();
+    }
+    await expect(page.getByTestId('p8-exc-impact-duplicate')).toHaveCount(0);
     await clean(page);
     await page.getByTestId('p8-exc-confirm').click();
     await expect(page.getByTestId('p8-exc-action')).toBeHidden();

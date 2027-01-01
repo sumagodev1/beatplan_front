@@ -34,8 +34,9 @@ describe('time helpers', () => {
     const demo = time.getDemoDate();
     expect(time.todayISO()).toBe(demo);
     expect(time.toISODate(time.now())).toBe(demo);
+    // The clock stands still: it is read more than once, and a millisecond may pass in between.
+    vi.useFakeTimers({ now: Date.now() });
     expect(time.nowISO()).toBe(time.now().toISOString().slice(0, 19) + time.nowISO().slice(19));
-    vi.useFakeTimers();
     vi.setSystemTime(new Date(2030, 5, 15, 8, 0, 0));
     time.resetDemoDate();
     expect(time.getDemoDate()).toBe('2030-06-15');

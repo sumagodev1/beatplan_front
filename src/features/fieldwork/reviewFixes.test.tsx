@@ -3,6 +3,8 @@
  * H1 correction times in the organization's time zone, H2 distance-based expense types from master metadata,
  * H4 attendance "Today" paged and filtered on the server, M3 correction reasons / remark rule / work type from masters.
  */
+import { enP9 } from '@/i18n/en.p9';
+import { CORRECTION_KINDS } from './schemas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { t } from '@/i18n';
@@ -116,6 +118,13 @@ describe('H1 / M3 correction request', () => {
     expect(send).toBeDisabled();
     fireEvent.change(screen.getByTestId('p9-corr-worktype'), { target: { value: 'OFFICE' } });
     expect(send).toBeEnabled();
+  });
+});
+
+describe('kinds of a correction', () => {
+  it('every kind of the server has its text, and no text is left without a kind', () => {
+    const texts = Object.keys(enP9).filter((k) => k.startsWith('p9.corrKind.')).map((k) => k.slice('p9.corrKind.'.length));
+    expect(texts.sort()).toEqual([...CORRECTION_KINDS].sort());
   });
 });
 

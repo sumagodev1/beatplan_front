@@ -153,7 +153,7 @@ export const enP9 = {
   'p9.corrKind.MISSED_CHECK_OUT': 'Missed check-out',
   'p9.corrKind.WRONG_TIME': 'Wrong time',
   'p9.corrKind.MARK_PRESENT': 'Mark present',
-  'p9.corrKind.CHANGE_STATUS': 'Change status',
+  'p9.corrKind.WORK_TYPE': 'Wrong work type',
   'p9.file.READY': 'Ready',
   'p9.file.PENDING_UPLOAD': 'Uploading',
   'p9.file.DELETED': 'Deleted',
